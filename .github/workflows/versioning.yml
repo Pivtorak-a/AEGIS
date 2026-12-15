@@ -49,6 +49,8 @@ jobs:
           require(base and head and set(base) != {"0"}, "A real previous revision is required")
           if os.environ["EVENT"] == "push":
               require(git("rev-parse", head + "^1") == base, "Accept exactly one first-parent main commit per push")
+          if os.environ["EVENT"] == "pull_request":
+              require(subprocess.run(["git", "merge-base", "--is-ancestor", base, head]).returncode == 0, "Update the branch from main before review")
           version = tomllib.loads(read(head, "VERSION.toml"))["version"]
           current = parse(version)
           if subprocess.run(["git", "cat-file", "-e", f"{base}:VERSION.toml"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
@@ -76,9 +78,51 @@ jobs:
               print("version=" + version, file=output)
           print("Validated " + version)
           PY
-  tag:
+  reviewed:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Confirm merged PR tree and successful technical workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CANDIDATE: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, time
+          repo, sha = os.environ["REPO"], os.environ["CANDIDATE"]
+          required = ["Project version","Rust checks"]
+          def api(path):
+              return json.loads(subprocess.check_output(["gh", "api", path], text=True))
+          pr = None
+          for attempt in range(12):
+              matches = [p for p in api(f"repos/{repo}/commits/{sha}/pulls") if p.get("merged_at") and p.get("merge_commit_sha") == sha and p["base"]["ref"] == "main"]
+              if len(matches) == 1:
+                  pr = matches[0]
+                  break
+              time.sleep(5)
+          if pr is None:
+              raise SystemExit("No unique merged PR for this main commit")
+          head = pr["head"]["sha"]
+          tree = lambda rev: api(f"repos/{repo}/git/commits/{rev}")["tree"]["sha"]
+          if tree(sha) != tree(head):
+              raise SystemExit("Merged tree differs from reviewed PR head")
+          runs = api(f"repos/{repo}/actions/runs?event=pull_request&head_sha={head}&per_page=100")["workflow_runs"]
+          for name in required:
+              matches = [r for r in runs if r["name"] == name and r["head_sha"] == head and r["event"] == "pull_request"]
+              latest = max(matches, key=lambda r: (r["created_at"], r["id"]), default=None)
+              if not latest or latest["status"] != "completed" or latest["conclusion"] != "success":
+                  raise SystemExit(f"Missing successful reviewed workflow: {name}")
+              print(name + ": PASS")
+          PY
+  tag:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [validate, reviewed]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -105,3 +149,22 @@ jobs:
           fi
           git tag "$tag" "$CANDIDATE"
           git push origin "refs/tags/$tag"
+  first-preview:
+    if: github.event_name == 'push' && needs.validate.outputs.version == '0.7.1'
+    needs: [validate, tag]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the approved first source preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -eu
+          if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release already exists; no changes made."
+            exit 0
+          fi
+          gh release create "v$VERSION" --repo "$REPO" --verify-tag --prerelease --title "v$VERSION — Source preview" --notes "Source preview with version tracking and documented review workflow. Development CI passed on the reviewed PR. Not an independent security certification or autonomous merge authority. See CHANGELOG.md, QUICKSTART.md and SECURITY.md."

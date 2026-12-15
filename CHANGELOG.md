@@ -2,6 +2,10 @@
 
 ## 0.7.1
 
+- Add public roadmap, issue templates, reproducible demo instructions and reviewed-PR evidence checks before version tags.
+- Publish the initial source preview after successful validation; later releases remain maintainer-controlled.
+- Host the banner outside the Rust workspace to preserve its existing language policy.
+
 - Establish repository-wide development versioning, synchronized Cargo metadata, and a versioned change history.
 - Document versioned PRs, immutable tags and maintainer-controlled release milestones.
 - Add version validation and source snapshot tagging workflow for future accepted changes.

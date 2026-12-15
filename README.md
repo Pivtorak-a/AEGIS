@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/aegis-banner.png" alt="AEGIS — Evidence-driven review for AI-assisted Rust development. Trust the evidence, not the agent." width="100%">
+<img src="https://raw.githubusercontent.com/Pivtorak-a/Pivtorak-a/main/assets/aegis-banner.png" alt="AEGIS — Evidence-driven review for AI-assisted Rust development. Trust the evidence, not the agent." width="100%">
 
 **Review AI-assisted Rust changes against a trusted Git baseline.**
 
@@ -13,7 +13,7 @@
 [Quickstart](QUICKSTART.md) · [Capabilities](#capabilities) · [Architecture](docs/architecture.md) · [Security](docs/security.md) · [Contribute](CONTRIBUTING.md)
 
 
-[Versioning policy](VERSIONING.md) · [Changelog](CHANGELOG.md)
+[Versioning policy](VERSIONING.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Demo](docs/DEMO.md)
 
 </div>
 

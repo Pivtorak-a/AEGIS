@@ -25,6 +25,6 @@ Synchronize the Cargo workspace package version, internal path dependency versio
 
 ## Git tags and releases
 
-Use the immutable tag `vX.Y.Z` for the accepted main commit; create it only after checks pass, and never move an existing tag. Where the versioning workflow is enabled, it checks the version transition and creates a tag on a successful main push. A tag is a source snapshot, not a release certification. Publish GitHub Releases deliberately for significant milestones; label experimental releases as pre-releases.
+Use the immutable tag `vX.Y.Z` for the accepted main commit; create it only after checks pass, and never move an existing tag. Where the versioning workflow is enabled, it checks the version transition, verifies that the exact merged tree matches a reviewed PR with successful required workflows, and creates a tag only then. Direct main pushes do not receive tags. The initial source preview is published automatically; later releases remain deliberate maintainer decisions. A tag is a source snapshot, not a release certification. Publish GitHub Releases deliberately for significant milestones; label experimental releases as pre-releases.
 
 This convention starts with 0.7.1. Earlier commits retain their original identity and were not retrospectively versioned.
