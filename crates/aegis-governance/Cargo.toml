@@ -1,0 +1,19 @@
+[package]
+name = "aegis-governance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Engineering governance: requirement & algorithm traceability, security gate, SARIF/JUnit evidence store, and adopt ratchet."
+
+[lints]
+workspace = true
+
+[dependencies]
+aegis-codeintel.workspace = true
+aegis-core.workspace = true
+aegis-policy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+syn.workspace = true
+thiserror.workspace = true
+toml.workspace = true

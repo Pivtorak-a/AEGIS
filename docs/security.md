@@ -1,0 +1,36 @@
+# Security and independent acceptance
+
+## What the validator trusts
+
+Use the host CLI on reviewed code only. Even metadata, editor tooling and build configuration can influence external processes. Cargo offline mode controls package fetching. It cannot stop tests, build scripts or arbitrary tools from accessing the host or network. AEGIS does not install dependencies, create runtime users or manage machine security policy.
+
+For an untrusted proposal, prepare an isolated disposable environment before invoking any project tool. Keep private keys, SSH agents, registry tokens, container sockets and other projects outside it. Use a reviewed base, a trusted toolchain, a separate cache and resource limits. Preserve a read-only input and use an isolated writable copy for validation. AEGIS needs writable locations for Git worktrees, build products, reports and temporary files.
+
+## Validator and report identity
+
+1. Build the validator from independently reviewed source. Record its full SHA-256 through a separate trusted channel. Keep the executable outside the proposed checkout.
+2. Require the exact approved ancestor with `--base-commit` and `--require-base`. AEGIS verifies ancestry and rejects a base equal to HEAD in this mode. Ancestry alone cannot determine whether a reviewer approved the revision.
+3. Check the exit status and the reported candidate, base, policy, validator digest and required gates. Recheck the checkout after running build tools.
+4. Retain reports and their digests in a trusted store. A writer can forge an unsigned report, including its claimed binary hash. CLI, MCP and dashboard results from a candidate-controlled filesystem are advisory.
+5. Revalidate the integrated change. A human decides whether to merge.
+
+For a managed local bootstrap, `aegis bootstrap freeze --phase reviewed` copies the current executable into the bootstrap directory and writes a manifest. Run this only in a dedicated trusted checkout containing the source used to build the executable. It writes files and can replace a prior snapshot. On a later commit use `aegis bootstrap verify --expected-sha256 "$EXPECTED_SHA256"`. Never accept the expected digest from the change being reviewed. No precompiled bootstrap is included in this repository.
+
+## GitHub workflows
+
+[Development CI](../.github/workflows/aegis-ci.yml) runs formatting, Clippy, library tests and documentation examples for pull requests. It has read-only repository permissions and does not approve changes.
+
+[Independent acceptance](../.github/workflows/acceptance.yml) is a manual template for maintainers. Run from protected main with two reviewed full commit SHAs. Set both repository variables before dispatch.
+
+| Repository variable | Required value |
+| --- | --- |
+| AEGIS_VALIDATOR_IMAGE | Publicly pullable trusted Linux image reference pinned by @sha256 and its 64 hexadecimal digits |
+| AEGIS_VALIDATOR_SHA256 | Independently recorded SHA-256 of /usr/local/bin/aegis inside the image |
+
+Supply an image with a shell, Git, sha256sum, the CLI, configured tools, preloaded offline caches and a writable temporary directory. It must support the target's tests in a network-disabled container with dropped capabilities. No image or registry credentials are supplied here. The workflow mounts inputs read-only and validates a temporary copy. It cannot provision nested rootless Podman or satisfy every target policy. Adapt and independently test the runner before relying on it. Keep privileged jobs away from unreviewed changes.
+
+## Podman and network services
+
+The Rust adapter refuses rootful execution, extra mounts and arbitrary flags. It uses a read-only workspace, no network, dropped capabilities, no new privileges, a local image, resource limits and temporary scratch storage. Provision a matching image and rootless runtime separately. `sandbox-check` inspects the runtime. `validate --require-sandbox` checks for the marked Podman environment and blocks execution if absent. It does not start a container. Environment markers are not attestation.
+
+The dashboard is intended for loopback use. The MCP server trusts its standard-input client. Keep both away from untrusted users. Secret detection is heuristic and log excerpts can include source text. Review any artifact before sharing it. Report suspected security problems privately to the maintainer without including credentials or confidential project files.

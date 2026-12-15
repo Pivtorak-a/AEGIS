@@ -1,0 +1,20 @@
+[package]
+name = "aegis-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core report schema, verified decision kernel, secret redactor, subprocess runner, and git inspector for AEGIS."
+
+[lints]
+workspace = true
+
+[dependencies]
+hex.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(loom)'.dependencies]
+loom.workspace = true

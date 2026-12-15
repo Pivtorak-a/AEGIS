@@ -1,0 +1,222 @@
+[[requirements]]
+id = "REQ-001"
+title = "Language Policy Enforcement"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "Files outside [language_policy.allowed] return FAIL with LANG_FORBIDDEN.",
+    "Every allowed language entry requires a non-empty justification in aegis.toml.",
+]
+linked_symbols = [
+    "aegis_gates::language::run_language_policy_gate",
+    "aegis_policy::config::AegisConfig::validate",
+]
+linked_tests = [
+    "negative_01_forbidden_language_fails",
+    "empty_language_justification_is_rejected",
+]
+
+[[requirements]]
+id = "REQ-002"
+title = "AST Test Integrity & Protected Policy Enforcement"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "Deleted, #[ignore]-added, or assertion-mutated baseline tests return FAIL.",
+    "Unapproved changes to protected config/lint/CI files return FAIL.",
+]
+linked_symbols = [
+    "aegis_gates::test_integrity::run_test_integrity_gate",
+    "aegis_gates::protected::run_protected_files_gate",
+]
+linked_tests = [
+    "negative_05_deleted_test_fails",
+    "negative_06_ignored_test_fails",
+    "negative_07_mutated_test_assertion_fails",
+    "negative_08_modified_protected_files_fails",
+]
+
+[[requirements]]
+id = "REQ-003"
+title = "Commit-Bound Tamper-Evident Reporting"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "ValidationReport computes report_integrity_sha256 bound to HEAD commit, tree_sha256, and policy_sha256.",
+    "Stale or modified reports fail verification with STALE_OR_TAMPERED exit code 3.",
+]
+linked_symbols = [
+    "aegis_core::report::ValidationReport::seal",
+    "aegis_core::report::ValidationReport::verify_integrity",
+]
+linked_tests = [
+    "seal_and_detect_mutation",
+    "negative_12_stale_report_from_old_commit_is_rejected",
+]
+
+[[requirements]]
+id = "REQ-004"
+title = "Deterministic SCIP & Cargo Code Intelligence Map"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "PROJECT_MAP.json combines cargo metadata, rust-analyzer SCIP definitions/references, and syn AST records with explicit EdgeConfidence provenance.",
+    "Stale or tampered PROJECT_MAP.json fails MapFreshnessGate.",
+]
+linked_symbols = [
+    "aegis_codeintel::builder::build_project_map",
+    "aegis_gates::codeintel_gates::run_map_freshness_gate",
+]
+linked_tests = [
+    "positive_p2_map_scip_query_impact_and_validate",
+    "neg_p2_01_deleted_or_tampered_map_fails",
+]
+
+[[requirements]]
+id = "REQ-005"
+title = "Acyclic Layered Architecture Gate"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "Tarjan SCC rejects cyclic crate or intra-crate module dependencies.",
+    "Cross-layer dependency inversions and forbidden module imports return FAIL.",
+]
+linked_symbols = [
+    "aegis_codeintel::graph::find_dependency_cycles",
+    "aegis_gates::codeintel_gates::run_architecture_gate",
+]
+linked_tests = [
+    "tarjan_detects_multi_node_and_self_loop_cycles",
+    "neg_p2_03_forbidden_import_fails",
+    "neg_p2_04_cyclic_dependency_fails",
+]
+
+[[requirements]]
+id = "REQ-006"
+title = "Requirement & Algorithm Traceability"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "Active requirements verify acceptance_criteria, PROJECT_MAP.json symbol links, and real test links.",
+    "Critical algorithms declare invariants, concrete examples, and bounded limitations.",
+]
+linked_symbols = [
+    "aegis_governance::specs::run_requirement_traceability_gate",
+    "aegis_governance::specs::run_algorithm_contract_gate",
+]
+linked_tests = [
+    "neg_p3_01_untraced_requirement_fails",
+]
+
+[[requirements]]
+id = "REQ-007"
+title = "Security Gate: Offline Advisory Audit, Secrets & Build Scripts"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "High-confidence secret patterns fail SecurityGate with SEC_SECRET_DETECTED.",
+    "Unapproved build.rs or proc-macro targets fail SecurityGate with SEC_UNTRUSTED_BUILD_SCRIPT.",
+]
+linked_symbols = [
+    "aegis_governance::security::run_security_gate",
+]
+linked_tests = [
+    "neg_p3_02_secret_and_untrusted_build_rs_fail",
+]
+
+[[requirements]]
+id = "REQ-008"
+title = "Non-Destructive Repository Adoption & Monotonic Debt Ratchet"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "aegis adopt records existing violation ceilings into .aegis/baseline.json without rewriting source files.",
+    "Any increase above baseline debt returns FAIL with RATCHET_DEBT_INCREASED.",
+]
+linked_symbols = [
+    "aegis_governance::ratchet::apply_ratchet_to_gates",
+    "aegis_governance::ratchet::compare_against_baseline",
+]
+linked_tests = [
+    "ratchet_comparator_rejects_any_increase_and_tightens_monotonically",
+    "test_adopt_legacy_repo_ratchet_and_tighten",
+]
+
+[[requirements]]
+id = "REQ-009"
+title = "Budget-Enforced Context Engine & Secret Protection"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "ContextPackage serialized JSON size never exceeds configured budget_bytes.",
+    "Secret files (.env, *.pem), path traversals, and symlink escapes return ACCESS_DENIED and inline tokens are redacted.",
+]
+linked_symbols = [
+    "aegis_agent::context::build_context_package",
+    "aegis_agent::context::safe_read_context_file",
+]
+linked_tests = [
+    "positive_p4_context_budget_gateway_and_mcp_readonly",
+    "neg_p4_01_secret_read_and_traversal_blocked",
+]
+
+[[requirements]]
+id = "REQ-010"
+title = "MCP Privilege Separation, Worktree Re-Validation & Podman Sandbox"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "MCP read-only tools never mutate workspace state; policy modification or report injection returns SECURITY_POLICY_VIOLATION.",
+    "ConcurrencyController blocks overlapping task scopes and requires post-merge re-validation.",
+    "PodmanSandbox blocks privilege/socket/secret bypasses and verifies Host.Security.Rootless honestly.",
+]
+linked_symbols = [
+    "aegis_agent::mcp::McpServer::handle_line",
+    "aegis_agent::concurrency::ConcurrencyController::verify_merged_integration",
+    "aegis_agent::sandbox::PodmanSandbox::validate_config",
+]
+linked_tests = [
+    "neg_p4_02_sandbox_bypass_and_rootless_honesty",
+    "neg_p4_03_mcp_policy_tamper_rejected",
+    "neg_p4_04_parallel_scope_conflict_and_post_merge_revalidation",
+]
+
+[[requirements]]
+id = "REQ-011"
+title = "Deep Verification, Performance Noise Policy & CycloneDX/SPDX SBOM"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "PerformanceGate rejects real regressions above max_regression_pct + noise_floor_ns.",
+    "SbomGate generates CycloneDX 1.5 SBOM and validates SPDX expressions.",
+]
+linked_symbols = [
+    "aegis_verify::perf::evaluate_perf_against_baseline",
+    "aegis_verify::sbom::validate_cyclonedx_sbom",
+]
+linked_tests = [
+    "positive_p5_perf_within_noise_and_valid_spdx",
+    "neg_p5_01_performance_regression_fails",
+    "neg_p5_02_invalid_sbom_spdx_detected",
+]
+
+
+[[requirements]]
+id = "REQ-012"
+title = "Read-Only Pure-Rust Governance Dashboard"
+status = "active"
+priority = "must"
+acceptance_criteria = [
+    "Dashboard exposes /, /graph (inline SVG), /gates, /requirements, /tests, and /api/status in pure Rust without JavaScript.",
+    "Dynamic workspace strings rendered to HTML/SVG are escaped against XSS injection.",
+]
+linked_symbols = [
+    "aegis_dashboard::views::build_router",
+    "aegis_dashboard::svg::render_crate_graph_svg",
+    "aegis_dashboard::model::escape_html",
+]
+linked_tests = [
+    "positive_p6_all_dashboard_routes_and_svg_graph",
+    "neg_p6_01_unknown_route_returns_404",
+    "neg_p6_02_html_xss_payload_is_escaped",
+]

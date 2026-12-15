@@ -1,0 +1,13 @@
+/target/
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/mutants.out*/
+/.aegis/cache/
+/.aegis/tmp/
+/.aegis/reports/
+/.aegis/evidence/
+/.aegis/worktrees/
+index.scip
+*.profraw
+/.aegis/locks/

@@ -1,0 +1,70 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/aegis-core",
+    "crates/aegis-policy",
+    "crates/aegis-codeintel",
+    "crates/aegis-governance",
+    "crates/aegis-verify",
+    "crates/aegis-gates",
+    "crates/aegis-agent",
+    "crates/aegis-dashboard",
+    "crates/aegis-cli",
+]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.7.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+unused_must_use = "deny"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)'] }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+
+[workspace.dependencies]
+axum = "0.8"
+cargo_metadata = "0.23"
+clap = { version = "4.5", features = ["derive"] }
+criterion = "0.8"
+globset = "0.4"
+hex = "0.4"
+jiff = "1"
+loom = "0.7"
+proc-macro2 = { version = "1.0", features = ["span-locations"] }
+proptest = "1.12"
+protobuf = "3.7"
+quote = "1.0"
+scip = "0.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+spdx = "0.13"
+syn = { version = "2.0", features = ["full", "visit"] }
+thiserror = "2.0"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync"] }
+toml = "0.8"
+tower = { version = "0.5", features = ["util"] }
+
+aegis-core = { path = "crates/aegis-core", version = "0.7.0" }
+aegis-policy = { path = "crates/aegis-policy", version = "0.7.0" }
+aegis-codeintel = { path = "crates/aegis-codeintel", version = "0.7.0" }
+aegis-governance = { path = "crates/aegis-governance", version = "0.7.0" }
+aegis-verify = { path = "crates/aegis-verify", version = "0.7.0" }
+aegis-gates = { path = "crates/aegis-gates", version = "0.7.0" }
+aegis-agent = { path = "crates/aegis-agent", version = "0.7.0" }
+aegis-dashboard = { path = "crates/aegis-dashboard", version = "0.7.0" }
+
+[profile.release]
+strip = true
+lto = "thin"

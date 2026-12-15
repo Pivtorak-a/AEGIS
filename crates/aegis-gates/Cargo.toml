@@ -1,0 +1,24 @@
+[package]
+name = "aegis-gates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deterministic quality, policy, scope, and test-integrity gates for AEGIS."
+
+[lints]
+workspace = true
+
+[dependencies]
+aegis-codeintel.workspace = true
+aegis-core.workspace = true
+aegis-governance.workspace = true
+aegis-policy.workspace = true
+aegis-verify.workspace = true
+globset.workspace = true
+jiff.workspace = true
+quote.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+syn.workspace = true
+thiserror.workspace = true
+toml.workspace = true

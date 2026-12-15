@@ -1,0 +1,24 @@
+[package]
+name = "aegis-dashboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust Axum SSR web dashboard and inline SVG dependency inspector for AEGIS."
+
+[lints]
+workspace = true
+
+[dependencies]
+aegis-codeintel.workspace = true
+aegis-core.workspace = true
+aegis-governance.workspace = true
+aegis-policy.workspace = true
+aegis-verify.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tower.workspace = true

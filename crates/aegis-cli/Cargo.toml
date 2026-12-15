@@ -1,0 +1,27 @@
+[package]
+name = "aegis-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "AEGIS deterministic validation CLI binary (`aegis`)."
+
+[[bin]]
+name = "aegis"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+aegis-agent.workspace = true
+aegis-codeintel.workspace = true
+aegis-core.workspace = true
+aegis-dashboard.workspace = true
+aegis-gates.workspace = true
+aegis-governance.workspace = true
+aegis-policy.workspace = true
+aegis-verify.workspace = true
+clap.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true

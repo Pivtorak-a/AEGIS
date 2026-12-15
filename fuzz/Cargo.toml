@@ -1,0 +1,27 @@
+[package]
+name = "aegis-fuzz"
+version = "0.0.0"
+publish = false
+license = "MIT OR Apache-2.0"
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+toml = "0.8"
+aegis-policy = { path = "../crates/aegis-policy" }
+aegis-agent = { path = "../crates/aegis-agent" }
+
+[[bin]]
+name = "fuzz_aegis_toml"
+path = "fuzz_targets/fuzz_aegis_toml.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_mcp_jsonrpc"
+path = "fuzz_targets/fuzz_mcp_jsonrpc.rs"
+doc = false

@@ -1,0 +1,32 @@
+[package]
+name = "aegis-verify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deep verification: proptest, loom concurrency, miri/kani harnesses, cargo-mutants kernel, Criterion PerformanceGate, and CycloneDX/SPDX SBOM."
+
+[lints]
+workspace = true
+
+[dependencies]
+aegis-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+spdx.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(loom)'.dependencies]
+loom.workspace = true
+
+[dev-dependencies]
+aegis-codeintel.workspace = true
+aegis-governance.workspace = true
+aegis-policy.workspace = true
+criterion.workspace = true
+loom.workspace = true
+proptest.workspace = true
+toml.workspace = true
+
+[[bench]]
+name = "core_benchmarks"
+harness = false

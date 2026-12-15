@@ -1,0 +1,154 @@
+[project]
+name = "aegis"
+description = "AEGIS — Deterministic Agentic Development Verification Orchestrator"
+
+[policy]
+version = "1.0.0"
+strict_lint = true
+
+[[language_policy.allowed]]
+language = "rust"
+extensions = ["rs"]
+justification = "AEGIS core implementation language"
+
+[[language_policy.allowed]]
+language = "toml"
+extensions = ["toml"]
+filenames = ["Cargo.lock"]
+justification = "Cargo manifests, lockfile, and AEGIS/nextest/clippy/deny configurations"
+
+[[language_policy.allowed]]
+language = "markdown"
+extensions = ["md"]
+justification = "Architecture, security model, ADRs, and continuity documentation"
+
+[[language_policy.allowed]]
+language = "json"
+extensions = ["json"]
+justification = "PROJECT_MAP.json, bootstrap manifest, and structured schemas"
+
+[[language_policy.allowed]]
+language = "yaml"
+extensions = ["yml", "yaml"]
+justification = "GitHub Actions CI workflow manifests"
+
+[[language_policy.allowed]]
+language = "shell"
+extensions = ["sh"]
+justification = "Deterministic verification scripts"
+
+[[language_policy.allowed]]
+language = "gitignore"
+filenames = [".gitignore", "LICENSE", "LICENSE-APACHE", "LICENSE-MIT", "NOTICE"]
+justification = "Git ignore rules"
+
+[protected_files]
+paths = [
+    "aegis.toml",
+    "clippy.toml",
+    "rustfmt.toml",
+    "deny.toml",
+    ".github/workflows/**",
+    ".aegis/bootstrap/**",
+    ".config/nextest.toml",
+    "specs/**",
+    "crates/aegis-cli/tests/phase*_negative.rs",
+    "crates/aegis-cli/tests/phase*_governance.rs",
+    "crates/aegis-cli/tests/phase5_verification.rs",
+    "crates/aegis-cli/tests/phase7_audit_regressions.rs",
+    "crates/aegis-dashboard/tests/*.rs",
+    ".aegis/perf-baseline.json",
+]
+
+[code_intel]
+require_map = true
+use_scip = true
+enable_semver_checks = true
+
+[architecture]
+check_dev_cycles = true
+check_module_cycles = true
+
+[[architecture.layers]]
+name = "cli"
+crates = ["aegis-cli"]
+
+[[architecture.layers]]
+name = "dashboard"
+crates = ["aegis-dashboard"]
+
+[[architecture.layers]]
+name = "agent"
+crates = ["aegis-agent"]
+
+[[architecture.layers]]
+name = "gates"
+crates = ["aegis-gates"]
+
+[[architecture.layers]]
+name = "verify"
+crates = ["aegis-verify"]
+
+[[architecture.layers]]
+name = "governance"
+crates = ["aegis-governance"]
+
+[[architecture.layers]]
+name = "intelligence"
+crates = ["aegis-codeintel"]
+
+[[architecture.layers]]
+name = "policy"
+crates = ["aegis-policy"]
+
+[[architecture.layers]]
+name = "core"
+crates = ["aegis-core"]
+
+[dependencies]
+require_cargo_deny = true
+allowlist = [
+    "axum",
+    "cargo_metadata",
+    "clap",
+    "criterion",
+    "globset",
+    "hex",
+    "jiff",
+    "loom",
+    "proc-macro2",
+    "proptest",
+    "protobuf",
+    "quote",
+    "scip",
+    "serde",
+    "serde_json",
+    "sha2",
+    "spdx",
+    "syn",
+    "thiserror",
+    "tokio",
+    "toml",
+    "tower",
+]
+
+[governance]
+requirements_path = "specs/requirements.toml"
+algorithms_path = "specs/algorithms.toml"
+emit_evidence = true
+
+[security]
+enable_cargo_audit = true
+scan_secrets = true
+approved_build_scripts = []
+approved_proc_macros = []
+
+[performance]
+enabled = true
+baseline_path = ".aegis/perf-baseline.json"
+max_regression_pct = 25.0
+noise_floor_ns = 50000.0
+
+[sbom]
+enabled = true
+manifest_path = "crates/aegis-cli/Cargo.toml"

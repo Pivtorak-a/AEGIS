@@ -1,0 +1,54 @@
+name: Independent acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: Reviewed candidate commit SHA
+        required: true
+      base:
+        description: Approved ancestor commit SHA
+        required: true
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CANDIDATE: ${{ inputs.candidate }}
+      BASE: ${{ inputs.base }}
+      IMAGE: ${{ vars.AEGIS_VALIDATOR_IMAGE }}
+      SHA256: ${{ vars.AEGIS_VALIDATOR_SHA256 }}
+    steps:
+      - name: Require immutable inputs
+        shell: bash
+        run: |
+          set -eu
+          [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ && "$BASE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$IMAGE" =~ ^[a-z0-9][a-z0-9./_-]+@sha256:[0-9a-f]{64}$ ]]
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate in a pre-provisioned disposable image
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          git merge-base --is-ancestor "$BASE" "$CANDIDATE"
+          test "$BASE" != "$CANDIDATE"
+          docker pull "$IMAGE"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            -v "$GITHUB_WORKSPACE:/input:ro" -e BASE -e SHA256 -e CARGO_NET_OFFLINE=true \
+            --entrypoint /bin/sh "$IMAGE" -ec '
+              echo "$SHA256  /usr/local/bin/aegis" | sha256sum -c -
+              mkdir /tmp/candidate
+              cp -R /input/. /tmp/candidate/
+              cd /tmp/candidate
+              /usr/local/bin/aegis doctor
+              /usr/local/bin/aegis validate --workspace . --require-base --base-commit "$BASE" --strict-clean
+              /usr/local/bin/aegis status --trusted-validator-sha256 "$SHA256"
+            '

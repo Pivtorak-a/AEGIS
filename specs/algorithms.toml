@@ -1,0 +1,89 @@
+[[algorithms]]
+id = "ALG-001"
+name = "Tarjan Strongly Connected Components Cycle Detector"
+summary = "Identifies all cyclic crate and intra-crate module dependency groups in deterministic O((|V| + |E|) log |V|) time using BTreeMap/BTreeSet adjacency."
+invariants = [
+    "Returns empty vector if and only if the directed dependency graph contains no multi-node SCCs and no self-loops.",
+    "Every reported cycle SCC contains >= 2 vertices or a single vertex with an explicit self-edge.",
+    "Output vertex and cycle ordering is deterministic via BTreeMap/BTreeSet canonical sorting.",
+]
+limitations = [
+    "Analyzes static Cargo metadata dependencies and syntactic/SCIP Rust paths; dynamic FFI or macro-obscured runtime coupling outside AST/SCIP is not represented.",
+    "Bounded only by available process stack/heap on finite workspace graphs.",
+]
+linked_symbols = ["aegis_codeintel::graph::find_dependency_cycles"]
+linked_tests = ["tarjan_detects_multi_node_and_self_loop_cycles", "neg_p2_04_cyclic_dependency_fails"]
+
+[[algorithms.examples]]
+input = "nodes=[a,b,c,d], edges=[(a,b),(b,c),(c,a),(c,d)]"
+expected_output = "[[a, b, c]]"
+
+[[algorithms]]
+id = "ALG-002"
+name = "Canonical Validation Report SHA-256 Sealing"
+summary = "Computes SHA-256 over canonical serialized ValidationReport fields excluding report_integrity_sha256."
+invariants = [
+    "Any single-bit modification to head_commit, tree_sha256, policy_sha256, overall_status, or gates invalidates verify_integrity().",
+    "OverallStatus::Error strictly dominates OverallStatus::Fail and OverallStatus::Pass.",
+]
+limitations = [
+    "Relies on SHA-256 collision resistance and local filesystem/OS integrity (not a remote PKI signature).",
+]
+linked_symbols = [
+    "aegis_core::report::ValidationReport::seal",
+    "aegis_core::report::ValidationReport::verify_integrity",
+]
+linked_tests = ["seal_and_detect_mutation", "negative_12_stale_report_from_old_commit_is_rejected"]
+
+[[algorithms.examples]]
+input = "sealed ValidationReport with head_commit='abc123' mutated to 'tampered'"
+expected_output = "verify_integrity() == Ok(false)"
+
+[[algorithms]]
+id = "ALG-003"
+name = "AST Test Integrity Comparator"
+summary = "Compares syn AST test functions, #[ignore] attributes, and assertion macro token streams against base_commit."
+invariants = [
+    "Removing a baseline #[test] function always triggers TEST_DELETED.",
+    "Adding #[ignore] to an active baseline test always triggers TEST_IGNORED.",
+    "Altering assertion macro arguments without matching approved_sha256 always triggers TEST_ASSERTION_MUTATED.",
+]
+limitations = [
+    "Evaluates Rust files syntactically via syn; tests generated purely inside external proc-macro invocations are outside AST token visibility.",
+]
+linked_symbols = ["aegis_gates::test_integrity::run_test_integrity_gate"]
+linked_tests = [
+    "negative_05_deleted_test_fails",
+    "negative_06_ignored_test_fails",
+    "negative_07_mutated_test_assertion_fails",
+]
+
+[[algorithms.examples]]
+input = "baseline #[test] fn add_works { assert_eq!(add(2,2), 4); } changed to assert_eq!(add(2,2), 5);"
+expected_output = "TestIntegrityGate -> FAIL (TEST_ASSERTION_MUTATED)"
+
+[[algorithms]]
+id = "ALG-004"
+name = "Monotonic Debt Ratchet Comparator"
+summary = "Ensures legacy repository technical debt per <gate>:<rule_id> cannot exceed recorded baseline counts."
+invariants = [
+    "For every rule key k, validation passes only if current[k] <= baseline.get(k).unwrap_or(0).",
+    "Hard security/integrity gates (clean_worktree, protected_files, scope, test_integrity, security) are never suppressed by baseline debt.",
+    "tighten_baseline_counts computes min(old, current) so baseline ceilings can only decrease or stay equal.",
+]
+limitations = [
+    "Measures discrete violation finding counts per rule key; refactoring two violations within one finding count is not distinguished at sub-finding granularity.",
+]
+linked_symbols = [
+    "aegis_governance::ratchet::apply_ratchet_to_gates",
+    "aegis_governance::ratchet::compare_against_baseline",
+    "aegis_governance::ratchet::tighten_baseline_counts",
+]
+linked_tests = [
+    "ratchet_comparator_rejects_any_increase_and_tightens_monotonically",
+    "test_adopt_legacy_repo_ratchet_and_tighten",
+]
+
+[[algorithms.examples]]
+input = "baseline={lint: 3, fmt: 1}, current={lint: 2}"
+expected_output = "within_baseline=true, tightened={lint: 2}"

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "benchmarks": {
+    "parse_aegis_toml": {
+      "mean_ns": 31279.59912109375,
+      "lower_ci_ns": 31220.626953125,
+      "upper_ci_ns": 31338.5712890625
+    },
+    "tarjan_scc_150_nodes": {
+      "mean_ns": 211373.3310546875,
+      "lower_ci_ns": 206102.8671875,
+      "upper_ci_ns": 216643.794921875
+    }
+  }
+}
