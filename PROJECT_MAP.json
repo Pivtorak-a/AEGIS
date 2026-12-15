@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "workspace_name": "aegis",
-  "source_tree_sha256": "16d517497c573e52eb98b1a4735ad96b063d4157732e03dcb8722a1c3b542399",
+  "source_tree_sha256": "fe4958616dd30cf1cc48254d0bb0eb1993b1c4cb2aacc390caaaab8ef1e168f5",
   "scip_indexed": true,
   "scip_symbol_count": 1263,
   "crates": [

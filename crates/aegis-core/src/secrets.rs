@@ -175,8 +175,8 @@ mod tests {
     #[test]
     fn redacts_multiline_pem_and_bearer_tokens() {
         let sample = format!(
-            "ok=1\n{}RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAsecretbody\n-----END {}RSA PRIVATE KEY-----\nAuthorization: Bearer tok_synthetic_1234567890abcd\n",
-            "-----BEGIN ", ""
+            "ok=1\n{}RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAsecretbody\n-----END {}RSA PRIVATE KEY-----\nAuthorization: Bearer {}\n",
+            "-----BEGIN ", "", "tok_synthetic_1234567890abcd"
         );
         let findings = scan_secrets_in_text(&sample);
         assert_eq!(findings.len(), 2);
