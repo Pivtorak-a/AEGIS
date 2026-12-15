@@ -1,10 +1,8 @@
 <div align="center">
 
-# AEGIS
+<img src="docs/assets/aegis-banner.png" alt="AEGIS — Evidence-driven review for AI-assisted Rust development. Trust the evidence, not the agent." width="100%">
 
-### Evidence-driven review for AI-assisted Rust development
-
-**Trust the evidence, not the agent.**
+**Review AI-assisted Rust changes against a trusted Git baseline.**
 
 [![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-0891b2)](LICENSE)
