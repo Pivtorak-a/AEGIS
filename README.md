@@ -1,10 +1,54 @@
+<div align="center">
+
 # AEGIS
 
-**Review AI-assisted Rust changes against a Git baseline.**
+### Evidence-driven review for AI-assisted Rust development
+
+**Trust the evidence, not the agent.**
+
+[![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-0891b2)](LICENSE)
+[![Preview 0.7.0](https://img.shields.io/badge/version-0.7.0%20preview-d97706)](CHANGELOG.md)
+[![Rust checks](https://github.com/Pivtorak-a/AEGIS/actions/workflows/aegis-ci.yml/badge.svg)](https://github.com/Pivtorak-a/AEGIS/actions/workflows/aegis-ci.yml)
+[![MCP](https://img.shields.io/badge/MCP-agent%20integration-334155)](docs/agents.md)
+
+[Quickstart](QUICKSTART.md) · [Capabilities](#capabilities) · [Architecture](docs/architecture.md) · [Security](docs/security.md) · [Contribute](CONTRIBUTING.md)
+
+</div>
+
+---
+
+## Why AEGIS?
 
 A coding agent can make a failing test disappear, change a public method without updating its documentation, or touch files outside its task. A green build alone cannot answer those review questions. AEGIS compares the proposed change with an approved ancestor, runs local checks, and records the evidence for a human reviewer.
 
 AEGIS works on Cargo workspaces in Git. It runs locally, uses no model API and requires no account. The same checks work for human-authored changes. Version 0.7.0 is a **preview**. Use it alongside normal review and CI. Start with a trusted repository and a disposable checkout.
+
+## Review pipeline
+
+```mermaid
+flowchart TD
+    A["Agent or human proposes a Git change"] --> B["Reviewed Git baseline and explicit policy"]
+    B --> C["Scope, prerequisites and security checks"]
+    C --> D["Configured deterministic gates"]
+    D --> E["Evidence and findings"]
+    E --> F{"Human review"}
+    F --> G["Merge if independently accepted"]
+    F --> H["Revise or reject"]
+    C -->|"Blocking finding"| E
+    classDef core fill:#0e7490,color:#fff,stroke:#22d3ee
+    classDef result fill:#334155,color:#fff,stroke:#94a3b8
+    class B,C,D core
+    class E,F result
+```
+
+| Review question | AEGIS mechanism |
+| --- | --- |
+| Did changes stay inside the task? | Git baseline, allowed scope and protected files |
+| Were tests weakened or skipped? | Test integrity checks and explicit gate status |
+| What code may be affected? | Syntax analysis, dependency graph and optional SCIP references |
+| What can the reviewer inspect? | JSON, SARIF, JUnit, CLI, dashboard and MCP |
+| Who makes the merge decision? | A human reviewer, with independently retained evidence |
 
 ## What a review looks like
 
@@ -54,6 +98,10 @@ Follow the [ten-minute walkthrough](QUICKSTART.md) to create a tiny project, obs
 | Understand the nine crates and verification scope | [Architecture and development](docs/architecture.md) |
 | Set trust boundaries and run independent CI | [Security and acceptance](docs/security.md) |
 | See what changed | [Changelog](CHANGELOG.md) |
+
+## Contributing
+
+Reproducible bug reports, negative test cases and carefully scoped fixes are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). For suspected vulnerabilities, see [SECURITY.md](SECURITY.md).
 
 ## Trust boundary
 
