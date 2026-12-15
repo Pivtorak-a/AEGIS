@@ -1,6 +1,6 @@
 # Security policy
 
-AEGIS 0.7.0 is a preview, not a security boundary or an autonomous merge authority. There is no commitment to security support for earlier versions.
+AEGIS 0.7.x is a preview, not a security boundary or an autonomous merge authority. There is no commitment to security support for earlier versions.
 
 Read [Security and independent acceptance](docs/security.md) before validating unfamiliar code. Cargo and other project tooling may execute arbitrary project code. Use independently provisioned isolated environments without credentials or secrets. Treat unsigned reports and candidate-controlled outputs as advisory.
 

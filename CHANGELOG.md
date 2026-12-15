@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- Establish repository-wide development versioning, synchronized Cargo metadata, and a versioned change history.
+- Document versioned PRs, immutable tags and maintainer-controlled release milestones.
+- Add version validation and source snapshot tagging workflow for future accepted changes.
+
 ## 0.7.0
 
 First public source preview.
