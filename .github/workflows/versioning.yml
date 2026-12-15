@@ -96,7 +96,7 @@ jobs:
           python3 - <<'PY'
           import json, os, subprocess, time
           repo, sha = os.environ["REPO"], os.environ["CANDIDATE"]
-          required = ["Project version","Rust checks"]
+          required = ["Project version","Rust checks","AEGIS demo and regressions"]
           def api(path):
               return json.loads(subprocess.check_output(["gh", "api", path], text=True))
           pr = None

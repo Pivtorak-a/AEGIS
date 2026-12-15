@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2
+
+- Add an executable isolated CLI and dashboard demonstration with explicit expected pass, stale and rejection results.
+- Run the existing phase 7 audit regression suite in a dedicated CI job.
+- Require the demonstration and regression workflow before tagging future accepted versions.
+
 ## 0.7.1
 
 - Add public roadmap, issue templates, reproducible demo instructions and reviewed-PR evidence checks before version tags.
