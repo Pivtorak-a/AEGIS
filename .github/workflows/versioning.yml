@@ -1,0 +1,170 @@
+name: Project version
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate version, manifests and changelog
+        id: check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, tomllib
+          import xml.etree.ElementTree as ET
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          def read(rev, path):
+              return git("show", f"{rev}:{path}")
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          def parse(value):
+              require(isinstance(value, str) and re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value), "Expected MAJOR.MINOR.PATCH")
+              return tuple(map(int, value.split(".")))
+
+          base = os.environ["BASE"]
+          head = os.environ["CANDIDATE"]
+          require(base and head and set(base) != {"0"}, "A real previous revision is required")
+          if os.environ["EVENT"] == "push":
+              require(git("rev-parse", head + "^1") == base, "Accept exactly one first-parent main commit per push")
+          if os.environ["EVENT"] == "pull_request":
+              require(subprocess.run(["git", "merge-base", "--is-ancestor", base, head]).returncode == 0, "Update the branch from main before review")
+          version = tomllib.loads(read(head, "VERSION.toml"))["version"]
+          current = parse(version)
+          if subprocess.run(["git", "cat-file", "-e", f"{base}:VERSION.toml"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+              previous = parse(tomllib.loads(read(base, "VERSION.toml"))["version"])
+              a, b, c = previous
+              require(current in {(a,b,c+1),(a,b+1,0),(a+1,0,0)}, "Version must advance by exactly one PATCH, MINOR or MAJOR")
+          else:
+              require(version == "0.7.1", "Unexpected initial version")
+          title = os.environ["PR_TITLE"] if os.environ["EVENT"] == "pull_request" else git("log", "-1", "--format=%s", head)
+          require(re.fullmatch(r"v" + re.escape(version) + r" \| (feat|fix|docs|refactor|perf|test|chore|build|ci|revert): .+", title), "Expected v" + version + " | type: summary")
+          changelog = read(head, "CHANGELOG.md")
+          headings = re.findall(r"^## (\d+\.\d+\.\d+)\s*$", changelog, re.M)
+          require(bool(headings) and headings[0] == version and headings.count(version) == 1, "Current version must be the first unique changelog entry")
+          cargo = tomllib.loads(read(head, "Cargo.toml"))["workspace"]
+          require(cargo["package"]["version"] == version, "Cargo workspace version mismatch")
+          for name, dep in cargo["dependencies"].items():
+              if name.startswith("aegis-") and isinstance(dep, dict) and "path" in dep:
+                  require(dep.get("version") == version, f"{name} dependency version mismatch")
+          for path in ("Cargo.lock", "fuzz/Cargo.lock"):
+              packages = tomllib.loads(read(head, path))["package"]
+              for package in packages:
+                  if package["name"].startswith("aegis-") and package["name"] != "aegis-fuzz":
+                      require(package["version"] == version, f"{path}: {package['name']} version mismatch")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("version=" + version, file=output)
+          print("Validated " + version)
+          PY
+  reviewed:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Confirm merged PR tree and successful technical workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CANDIDATE: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, time
+          repo, sha = os.environ["REPO"], os.environ["CANDIDATE"]
+          required = ["Project version","Rust checks"]
+          def api(path):
+              return json.loads(subprocess.check_output(["gh", "api", path], text=True))
+          pr = None
+          for attempt in range(12):
+              matches = [p for p in api(f"repos/{repo}/commits/{sha}/pulls") if p.get("merged_at") and p.get("merge_commit_sha") == sha and p["base"]["ref"] == "main"]
+              if len(matches) == 1:
+                  pr = matches[0]
+                  break
+              time.sleep(5)
+          if pr is None:
+              raise SystemExit("No unique merged PR for this main commit")
+          head = pr["head"]["sha"]
+          tree = lambda rev: api(f"repos/{repo}/git/commits/{rev}")["tree"]["sha"]
+          if tree(sha) != tree(head):
+              raise SystemExit("Merged tree differs from reviewed PR head")
+          runs = api(f"repos/{repo}/actions/runs?event=pull_request&head_sha={head}&per_page=100")["workflow_runs"]
+          for name in required:
+              matches = [r for r in runs if r["name"] == name and r["head_sha"] == head and r["event"] == "pull_request"]
+              latest = max(matches, key=lambda r: (r["created_at"], r["id"]), default=None)
+              if not latest or latest["status"] != "completed" or latest["conclusion"] != "success":
+                  raise SystemExit(f"Missing successful reviewed workflow: {name}")
+              print(name + ": PASS")
+          PY
+  tag:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [validate, reviewed]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Create immutable source snapshot tag
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          CANDIDATE: ${{ github.sha }}
+        run: |
+          set -eu
+          tag="v$VERSION"
+          existing="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+          if [ -n "$existing" ]; then
+            if git rev-parse --verify "refs/tags/$tag^{commit}" >/dev/null 2>&1 && [ "$(git rev-parse "refs/tags/$tag^{commit}")" = "$CANDIDATE" ]; then
+              echo "Tag already points to this commit"
+              exit 0
+            fi
+            echo "Tag exists at another commit; refusing to move it" >&2
+            exit 1
+          fi
+          git tag "$tag" "$CANDIDATE"
+          git push origin "refs/tags/$tag"
+  first-preview:
+    if: github.event_name == 'push' && needs.validate.outputs.version == '0.7.1'
+    needs: [validate, tag]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the approved first source preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -eu
+          if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release already exists; no changes made."
+            exit 0
+          fi
+          gh release create "v$VERSION" --repo "$REPO" --verify-tag --prerelease --title "v$VERSION — Source preview" --notes "Source preview with version tracking and documented review workflow. Development CI passed on the reviewed PR. Not an independent security certification or autonomous merge authority. See CHANGELOG.md, QUICKSTART.md and SECURITY.md."

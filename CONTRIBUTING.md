@@ -20,6 +20,10 @@ cargo test --workspace --doc --offline --locked
 
 Some integration tests require additional host tools. Cargo test and nextest overlap; do not count their results twice. Report any skipped checks or limitations explicitly.
 
+## Versioning
+
+Every accepted main change advances the project version and changelog. Follow [VERSIONING.md](VERSIONING.md), including the versioned PR title and squash-merge convention.
+
 ## Pull requests
 
 - Keep changes scoped and explain the problem and acceptance criteria.
