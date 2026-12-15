@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "aegis-agent"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "aegis-codeintel",
  "aegis-core",
@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-cli"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "aegis-agent",
  "aegis-codeintel",
@@ -38,7 +38,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-codeintel"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "aegis-core",
  "cargo_metadata",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-core"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "hex",
  "jiff",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-dashboard"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "aegis-codeintel",
  "aegis-core",
@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-gates"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "aegis-codeintel",
  "aegis-core",
@@ -104,7 +104,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-governance"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "aegis-codeintel",
  "aegis-core",
@@ -118,7 +118,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-policy"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "aegis-core",
  "globset",
@@ -130,7 +130,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-verify"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "aegis-codeintel",
  "aegis-core",

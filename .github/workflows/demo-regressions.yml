@@ -1,0 +1,48 @@
+name: AEGIS demo and regressions
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cli-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fetch --locked
+      - run: cargo install --locked cargo-nextest --version 0.9.152
+      - run: cargo build --locked --offline -p aegis-cli
+      - name: Execute actual CLI and dashboard
+        env:
+          AEGIS_BIN: ${{ github.workspace }}/target/debug/aegis
+        run: bash scripts/demo.sh "$RUNNER_TEMP/aegis-demo-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aegis-demo-evidence
+          path: ${{ runner.temp }}/aegis-demo-evidence
+          if-no-files-found: warn
+  audit-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fetch --locked
+      - run: cargo install --locked cargo-nextest --version 0.9.152
+      - run: cargo install --locked cargo-semver-checks --version 0.52.0
+      - name: Re-run phase 7 audit regressions
+        run: |
+          set -o pipefail
+          cargo test --locked --offline -p aegis-cli --test phase7_audit_regressions -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/aegis-audit-regressions.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aegis-audit-regression-log
+          path: ${{ runner.temp }}/aegis-audit-regressions.txt
+          if-no-files-found: warn
