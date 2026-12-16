@@ -1,5 +1,6 @@
 //! AEGIS CLI entrypoint (`init`, `validate`, `status`, `report`, `bootstrap`).
 
+mod integration;
 mod native;
 use aegis_agent::{
     build_context_package, load_task_spec, McpServer, McpServerConfig, PodmanSandbox,
@@ -40,6 +41,28 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// List providers or install/remove Antigravity lifecycle hooks.
+    Integration {
+        action: String,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Install Antigravity hooks.
+    Setup {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Remove managed Antigravity hooks, retain history.
+    Uninstall {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Activate control for future tasks here.
+    Enable,
+    /// Disable control for future tasks here.
+    Disable,
+    /// Inspect project configuration.
+    Config,
     /// Manage registration (add, remove, list, status, mode, enable, disable, approve, cancel).
     Project {
         action: String,
@@ -313,6 +336,18 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<i32, String> {
     match cli.command {
+        Commands::Integration { action, dry_run } => integration::run(&action, dry_run),
+        Commands::Setup { dry_run } => integration::run("install", dry_run),
+        Commands::Uninstall { dry_run } => integration::run("remove", dry_run),
+        Commands::Enable => {
+            native::print_result(aegis_agent::native::project("enable", ".".as_ref(), None))
+        }
+        Commands::Disable => {
+            native::print_result(aegis_agent::native::project("disable", ".".as_ref(), None))
+        }
+        Commands::Config => {
+            native::print_result(aegis_agent::native::project("status", ".".as_ref(), None))
+        }
         Commands::Project { action, path, mode } => native::print_result(
             aegis_agent::native::project(&action, &path, mode.as_deref()),
         ),
