@@ -113,3 +113,5 @@ Cargo, tests, benchmarks, procedural macros and language tooling can execute pro
 Choose either the [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). Commercial use is welcome under either license. AEGIS adds no commercial-use restrictions. Third-party dependencies and external tools retain their own licenses.
 
 See the [experimental native agent workflow](docs/agents.md#native-workflow) for Antigravity hooks, task locks and signed evidence.
+
+The [Linux proposal service](docs/agents.md#linux-proposal-service) provides an optional isolated single-file Rust gate with signed receipts. Use only in a dedicated test environment.
