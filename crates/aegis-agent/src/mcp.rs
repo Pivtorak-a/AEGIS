@@ -1,6 +1,7 @@
 //! JSON-RPC 2.0 MCP server with strict read-only vs gated execution permissions
 //! and unconditional rejection of policy-tampering or report-spoofing requests.
 
+mod probe;
 use crate::context::{safe_read_context_file, TaskSpec};
 use crate::{build_context_package, AgentError};
 use aegis_codeintel::{compute_change_impact, load_project_map, query_symbols};
@@ -41,6 +42,7 @@ pub struct McpServerConfig {
 #[derive(Debug, Clone)]
 pub struct McpServer {
     cfg: McpServerConfig,
+    probe: Option<std::sync::Arc<probe::Probe>>,
 }
 
 #[derive(Deserialize)]
@@ -56,7 +58,13 @@ impl McpServer {
     /// Creates a new `McpServer`.
     #[must_use]
     pub const fn new(cfg: McpServerConfig) -> Self {
-        Self { cfg }
+        Self { cfg, probe: None }
+    }
+    /// Advertise a session-local UI test isolated from actual authorization.
+    #[must_use]
+    pub fn with_ui_probe(mut self) -> Self {
+        self.probe = Some(Default::default());
+        self
     }
 
     /// Serves newline-delimited JSON-RPC 2.0 requests from `reader` to `writer`.
@@ -116,10 +124,22 @@ impl McpServer {
                 };
                 rpc_ok(
                     id,
-                    json!({"protocolVersion":version,"serverInfo":{"name":"aegis-mcp","version":env!("CARGO_PKG_VERSION")},"capabilities":{"tools":{}}}),
+                    json!({"protocolVersion":version,"serverInfo":{"name":"aegis-mcp","version":env!("CARGO_PKG_VERSION")},"capabilities":if self.probe.is_some(){json!({"resources":{},"tools":{}})}else{json!({"tools":{}})}}),
                 )
             }
-            "tools/list" => rpc_ok(id, json!({"tools":tool_catalog()})),
+            "resources/list" if self.probe.is_some() => {
+                rpc_ok(id, json!({"resources":[probe::resource()]}))
+            }
+            "resources/read" if self.probe.is_some() && req.params["uri"] == probe::URI => {
+                rpc_ok(id, json!({"contents":[probe::contents()]}))
+            }
+            "tools/list" => {
+                let mut tools = tool_catalog();
+                if self.probe.is_some() {
+                    tools.push(json!({"name":"aegis_ui_probe","description":"Test UI only. Does not authorize changes.","inputSchema":{"type":"object","properties":{"enabled":{"type":"boolean"}},"additionalProperties":false},"_meta":{"ui":{"resourceUri":probe::URI}}}));
+                }
+                rpc_ok(id, json!({"tools":tools}))
+            }
             "tools/call" => {
                 let mut response = self.handle_tool_call(id, &req.params);
                 if let Some(result) = response.get_mut("result") {
@@ -179,6 +199,12 @@ impl McpServer {
             }
         }
         match name {
+            "aegis_ui_probe" if self.probe.is_some() => {
+                match self.probe.as_ref().and_then(|p| p.call(&args)) {
+                    Some(v) => rpc_ok(id, v),
+                    None => rpc_err(id, -32602, "Invalid probe request"),
+                }
+            }
             "aegis_read_file" => {
                 let Some(path) = args.get("path").and_then(|v| v.as_str()) else {
                     return rpc_err(id, -32602, "missing `path` argument");

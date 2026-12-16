@@ -196,6 +196,9 @@ enum Commands {
         /// Grant execution permission for `aegis_run_validate`.
         #[arg(long)]
         allow_validate: bool,
+        /// Enable an isolated MCP Apps test widget.
+        #[arg(long)]
+        ui_probe: bool,
     },
     /// Inspect host Podman rootless sandbox capability honestly.
     SandboxCheck {
@@ -377,7 +380,8 @@ fn run(cli: Cli) -> Result<i32, String> {
         Commands::McpServer {
             workspace,
             allow_validate,
-        } => cmd_mcp_server(&workspace, allow_validate),
+            ui_probe,
+        } => cmd_mcp_server(&workspace, allow_validate, ui_probe),
         Commands::SandboxCheck { workspace } => cmd_sandbox_check(&workspace),
         Commands::Verify {
             workspace,
@@ -959,11 +963,16 @@ fn cmd_context(workspace: &Path, task_path: &Path, budget_bytes: usize) -> Resul
     Ok(exit_codes::PASS)
 }
 
-fn cmd_mcp_server(workspace: &Path, allow_validate: bool) -> Result<i32, String> {
+fn cmd_mcp_server(workspace: &Path, allow_validate: bool, ui_probe: bool) -> Result<i32, String> {
     let server = McpServer::new(McpServerConfig {
         workspace_root: workspace.to_path_buf(),
         allow_validate,
     });
+    let server = if ui_probe {
+        server.with_ui_probe()
+    } else {
+        server
+    };
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     server
