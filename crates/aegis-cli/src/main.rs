@@ -323,6 +323,12 @@ struct ReportVerifyOutput {
 }
 
 fn main() -> ExitCode {
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsStr::new("hook")])
+    {
+        return ExitCode::from(u8::try_from(native::hook()).unwrap_or(2));
+    }
     let cli = Cli::parse();
     let code = match run(cli) {
         Ok(c) => c,

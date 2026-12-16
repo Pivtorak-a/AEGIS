@@ -63,3 +63,22 @@ Zz/tReEi6XUbeg6p2DYZacRFrnGy8IAQ==
 -----END SSH SIGNATURE-----
 probe ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKOZWeaaPRlG3VqZBvEhpGlo1lVP7/wNmzfW++AQ2vXg test-only
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn clicks_only_affect_the_current_probe() {
+        let p = Probe::default();
+        for (i, enabled) in [true, false].into_iter().enumerate() {
+            let v = p.call(&json!({"enabled":enabled})).unwrap_or_default();
+            assert_eq!(v["enabled"], enabled);
+            assert_eq!(v["clicks"], i + 1);
+        }
+        assert!(p.call(&json!({"enabled":true,"mode":"OFF"})).is_none());
+        assert_eq!(
+            Probe::default().call(&json!({})).unwrap_or_default()["clicks"],
+            0
+        );
+    }
+}

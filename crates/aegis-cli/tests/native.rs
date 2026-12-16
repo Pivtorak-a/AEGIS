@@ -84,3 +84,39 @@ fn task_lock_survives_restart_and_alternate_sessions() -> Result<(), Box<dyn std
     std::fs::remove_dir_all(home)?;
     Ok(())
 }
+
+#[test]
+fn installer_preserves_other_hooks() -> Result<(), Box<dyn std::error::Error>> {
+    let home = std::env::temp_dir().join(aegis_core::generate_run_id());
+    let dir = home.join(".gemini/config");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("hooks.json");
+    let original = br#"{"other":{"enabled":false}}"#;
+    std::fs::write(&path, original)?;
+    let run = |args: &[&str]| -> Result<Value, Box<dyn std::error::Error>> {
+        let o = Command::new(env!("CARGO_BIN_EXE_aegis"))
+            .env("HOME", &home)
+            .args(args)
+            .output()?;
+        assert!(o.status.success());
+        Ok(serde_json::from_slice(&o.stdout)?)
+    };
+    run(&["setup", "--dry-run"])?;
+    assert_eq!(std::fs::read(&path)?, original);
+    let result = run(&["setup"])?;
+    assert_eq!(
+        std::fs::read(result["backup"].as_str().ok_or("missing backup")?)?,
+        original
+    );
+    assert_eq!(run(&["setup"])?["changed"], false);
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+    config["later"] = json!({});
+    std::fs::write(&path, config.to_string())?;
+    run(&["uninstall"])?;
+    assert_eq!(
+        serde_json::from_slice::<Value>(&std::fs::read(path)?)?,
+        json!({"other":{"enabled":false},"later":{}})
+    );
+    std::fs::remove_dir_all(home)?;
+    Ok(())
+}

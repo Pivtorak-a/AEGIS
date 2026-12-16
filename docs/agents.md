@@ -21,6 +21,10 @@ aegis context --task "$task" --budget-bytes 4096
 
 The compact JSON includes policy information, excerpts, symbol matches and nearby references when available. Budgeting measures the serialized UTF-8 bytes, including counters. Token counts are estimates. File excerpts are shortened before optional context is removed. A budget below the mandatory metadata size fails. Use actual file names for excerpts. The command does not expand scope globs into file contents.
 
+## Native runtime preview (Unix)
+
+See [the native workflow](#native-workflow) for optional Antigravity hooks and detached evidence.
+
 ## Connect over MCP
 
 Launch the installed binary with a stable absolute path to the project. Adapt the configuration key to your client.
@@ -70,3 +74,70 @@ The Rust API in [aegis-agent](../crates/aegis-agent/src/lib.rs) supports this se
 5. Review the candidate. A human creates the integration commit. Run verify_merged_integration on the clean combined checkout. Release the worktree once its contents are safe. The task branch is retained.
 
 Scope reservations use an OS file lock and per-task records in .aegis/locks under the controller root. Share that root across controllers. Simple star globs are supported. Two wildcard patterns with overlapping literal prefixes may be refused conservatively. Locks coordinate cooperating clients. They cannot prevent arbitrary filesystem writes. A crash can leave a reservation behind. Inspect the corresponding worktree and branch with its owner before recovering it. Attempt counters live in the active controller.
+
+## Native workflow
+
+This experimental integration coordinates cooperating clients. The validator still runs without hooks, a daemon or a model. Only register reviewed Git repositories. Prefer a disposable user profile. Keep the validator and signer outside the agent account.
+
+### Set up
+
+From a trusted build, install the binary in a stable location before configuring the client.
+
+```sh
+cargo install --locked --path crates/aegis-cli
+aegis integration list
+aegis setup --dry-run
+aegis setup
+cd /path/to/reviewed-project
+aegis project add .
+aegis project mode . AUTO_ENABLE
+aegis config
+```
+
+Setup installs the named aegis-native entry in ~/.gemini/config/hooks.json for Antigravity. It rewrites JSON formatting, keeps other entries, backs up an existing file beside it and refuses a conflicting entry. Keep backups private. Do this between sessions. Inspect the client's hook settings and start a fresh session. The version probe reports CLI help text, without claiming runtime support.
+
+The registry lives in ~/.aegis-native/state.json. It keys Unix checkouts by Git common directory device and inode. Worktrees share a reservation. Nested Git roots need their own registration. A rename during an active task may require explicit cancellation. Avoid moving a repository across filesystems. Inode reuse can invalidate identity assumptions. Keep the state directory private and outside checkouts.
+
+| Mode | Behavior |
+|---|---|
+| OFF | Record the task without a badge |
+| MONITOR | Default at registration. Count proposed operations |
+| AUTO_PROMPT | Deny the first controlled tool until local approval |
+| AUTO_ENABLE | Lock at the first controlled tool |
+| ALWAYS_ON | Lock at the first invocation |
+
+Use `aegis project approve .` before retrying a blocked tool **in the same conversation**. Use `aegis project cancel .` to acknowledge a failed task or release a reservation. The command does not kill processes. `aegis enable` and `aegis disable` set future policy. Check the current lock separately with `aegis config`. An active edit survives Stop until validation or cancellation. If a process crashes, inspect history and the checkout before cancelling. Avoid concurrent editors.
+
+Read tools and common documentation paths do not trigger validation. Opaque commands, including read-only shell commands, can trigger a lock. Hooks see proposed operations. They cannot confine child processes or prevent direct writes. Only the explicit validation command runs engineering gates. It requires a Cargo manifest and existing aegis.toml. Review the diff, commit the candidate and keep the checkout clean.
+
+### Evidence
+
+```sh
+aegis history
+aegis task validate /trusted/aegis "$PINNED_SHA256"
+aegis task inspect "$TASK" > /trusted/receipt.json
+```
+
+Replace TASK with the ID from history. Obtain the expected digest through a separate trusted channel. Review the canonical single line including its final newline, the actual code, policy, validator identity, baseline, candidate and required gates independently. Never automatically sign agent-supplied JSON. Transfer the reviewed receipt to an isolated owner environment. With OpenSSH and an existing Ed25519 key, sign there.
+
+```sh
+ssh-keygen -Y sign -f /private/owner-key -n aegis-task /trusted/receipt.json
+```
+
+Return only the detached signature. Use an independently pinned allowed_signers file containing a line of the form `owner ssh-ed25519 PUBLIC_KEY_BASE64`. Run the following in a trusted environment with the corresponding state and checkout.
+
+```sh
+aegis task verify "$TASK" /trusted/allowed_signers /trusted/receipt.json.sig "$PINNED_SHA256"
+```
+
+Verified covers only the signed task and checked gates at inspection time. Stale indicates drift or a mismatch. A signature authenticates the signed bytes. It cannot establish the truth of agent-supplied history. Same-user processes can change the registry, call local approval commands, replace trust material or suppress hooks. This preview provides no mandatory isolation, secure owner channel, archival retention or automatic signing. Review history size periodically.
+
+### Optional MCP
+
+Add `--native` to the server arguments above for workspace-scoped queries. A server may expose sensitive project contents. Only use an authorized client and a fixed trusted workspace. Keep validation disabled. Existing status still describes the validator report. Use aegis_list_projects for this workspace's native lock, aegis_get_history for recent tasks and aegis_get_task_receipt or aegis_get_report with task_id for summaries. aegis_verify_task_receipt reads ~/.aegis-native/trust/allowed_signers, validator.sha256 and TASK_ID.sig. Treat same-account responses as advisory. Requests via aegis_request_enable, aegis_request_disable, aegis_set_mode and aegis_register_project never grant authority. Confirm separately using the CLI.
+
+For UI testing only, add `--ui-probe`, invoke aegis_ui_probe and open the test resource. Each button sends tools/call to the host. Check the counter, network trace and model turn count. Reconnect and repeat. The counter resets with the server process. The test receipt is a public fixture signed in namespace aegis-probe. Its message is the single line starting with AEGIS including the trailing newline. This widget cannot enable production policy.
+
+### Rollback
+
+Finish or cancel outstanding work. Run `aegis project remove .`, then `aegis uninstall --dry-run` and `aegis uninstall` from the same binary path. Remove any manually added MCP entry through its client. Inspect backups before restoring specific fields. Preserve later changes. History and backups remain private local files. Use `cargo uninstall aegis-cli` if installed through Cargo.
