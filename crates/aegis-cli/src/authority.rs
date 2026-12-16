@@ -75,6 +75,7 @@ struct Authority {
     cfg: Config,
     owner: u32,
     task: Task,
+    source_hash: String,
 }
 fn save(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().ok_or("missing directory")?;
@@ -99,7 +100,8 @@ impl Authority {
             .parent()
             .ok_or("socket needs directory")?
             .symlink_metadata()?;
-        if cfg.agent_uid == 0
+        if owner != 0
+            || cfg.agent_uid == 0
             || cfg.agent_uid == u32::MAX
             || cfg.agent_uid == owner
             || !dir.is_dir()
@@ -152,7 +154,15 @@ impl Authority {
         if task.policy != policy {
             return Err("policy or baseline drift".into());
         }
-        Ok((Self { cfg, owner, task }, lock))
+        Ok((
+            Self {
+                cfg,
+                owner,
+                task,
+                source_hash: hash(&source),
+            },
+            lock,
+        ))
     }
     fn persist(&self) -> Result<()> {
         save(
@@ -163,6 +173,9 @@ impl Authority {
     fn validate(&mut self) -> Result<Value> {
         let candidate = self.cfg.state.join("candidate.rs");
         let rustc = self.cfg.sysroot.join("bin/rustc");
+        if aegis_core::compute_sha256_file(&self.cfg.source)? != self.source_hash {
+            return Err("baseline changed".into());
+        }
         if self.task.candidate.as_deref() != Some(&aegis_core::compute_sha256_file(&candidate)?)
             || aegis_core::compute_sha256_file(&rustc)? != self.cfg.rustc_sha256
         {
@@ -202,7 +215,7 @@ impl Authority {
             Some(1) => Phase::Rejected,
             _ => Phase::Error,
         };
-        let body = json!({"schema":1,"task":self.task.id,"created":self.task.created,"ended":now(),"agent_uid":self.cfg.agent_uid,"baseline":self.cfg.baseline,"policy":self.task.policy,"mode":"ALWAYS_ON","candidate_sha256":self.task.candidate,"validator_sha256":self.cfg.rustc_sha256,"gate":"rustc_metadata_v1","exit":code,"phase":phase});
+        let body = json!({"schema":1,"baseline_sha256":self.source_hash,"task":self.task.id,"created":self.task.created,"ended":now(),"agent_uid":self.cfg.agent_uid,"baseline":self.cfg.baseline,"policy":self.task.policy,"mode":"ALWAYS_ON","candidate_sha256":self.task.candidate,"validator_sha256":self.cfg.rustc_sha256,"gate":"rustc_metadata_v1","exit":code,"phase":phase});
         let file = self.cfg.state.join("receipt.json");
         let encoded = format!("{body}\n");
         save(&file, encoded.as_bytes())?;
@@ -295,7 +308,12 @@ pub(super) fn run() -> Result<()> {
     let path = &auth.cfg.socket;
     let parent = fs::File::open(path.parent().ok_or("missing socket directory")?)?;
     parent.try_lock()?;
+    let marker = auth.cfg.state.join("socket-id");
     if let Ok(meta) = path.symlink_metadata() {
+        let expected = format!("{}:{}", meta.dev(), meta.ino());
+        if fs::read_to_string(&marker)? != expected {
+            return Err("foreign socket".into());
+        }
         if !meta.file_type().is_socket()
             || meta.uid() != auth.owner
             || std::os::unix::net::UnixStream::connect(path).is_ok()
@@ -309,6 +327,8 @@ pub(super) fn run() -> Result<()> {
         .build()?;
     runtime.block_on(async {
         let listener = UnixListener::bind(&auth.cfg.socket)?;
+        let meta = auth.cfg.socket.symlink_metadata()?;
+        save(&marker, format!("{}:{}", meta.dev(), meta.ino()).as_bytes())?;
         fs::set_permissions(&auth.cfg.socket, fs::Permissions::from_mode(0o622))?;
         loop {
             let (socket, _) = listener.accept().await?;

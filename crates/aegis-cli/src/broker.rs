@@ -16,6 +16,13 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub(crate) enum Action {
     /// Show the one locked task.
     Status,
+    /// Recheck a detached signature, task binding, current source and candidate.
+    Verify {
+        state: std::path::PathBuf,
+        source: std::path::PathBuf,
+        signers: std::path::PathBuf,
+        rustc_sha256: String,
+    },
     /// Submit a complete replacement library via stdin.
     Submit { task: String },
     /// Run the locked compiler gate and sign its outcome (owner).
@@ -111,6 +118,54 @@ fn serve(path: &Path) -> Result<i32> {
 pub(crate) fn run(path: &Path, action: Action) -> Result<i32> {
     let msg = match action {
         Action::Mcp => return serve(path),
+        Action::Verify {
+            state,
+            source,
+            signers,
+            rustc_sha256,
+        } => {
+            let current = call(path, json!({"op":"status"}))?;
+            let file = state.join("receipt.json");
+            let bytes = std::fs::read(&file)?;
+            let mut child = std::process::Command::new("/usr/bin/ssh-keygen")
+                .args(["-Y", "verify", "-I", "owner", "-n", "aegis-strict-v1", "-f"])
+                .arg(signers.canonicalize()?)
+                .arg("-s")
+                .arg(state.join("receipt.json.sig"))
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .spawn()?;
+            child
+                .stdin
+                .take()
+                .ok_or("verification pipe unavailable")?
+                .write_all(&bytes)?;
+            if !child.wait()?.success() {
+                return Err("signature mismatch".into());
+            }
+            let r: Value = serde_json::from_slice(&bytes)?;
+            let t = &current["task"];
+            if r["schema"] != 1
+                || r["task"] != t["id"]
+                || r["policy"] != t["policy"]
+                || r["baseline"] != current["baseline"]
+                || r["phase"] != t["phase"]
+                || r["candidate_sha256"] != t["candidate"]
+                || r["candidate_sha256"]
+                    != aegis_core::compute_sha256_file(&state.join("candidate.rs"))?
+                || r["baseline_sha256"] != aegis_core::compute_sha256_file(&source)?
+                || r["validator_sha256"] != rustc_sha256
+                || r["gate"] != "rustc_metadata_v1"
+            {
+                return Err("stale or unrelated evidence".into());
+            }
+            let ok = r["phase"] == "COMPLETED" && r["exit"] == 0;
+            println!(
+                "{}",
+                json!({"signature":true,"gate":r["gate"],"task":r["task"],"passed":ok})
+            );
+            return Ok(if ok { 0 } else { 1 });
+        }
         Action::Status => json!({"op":"status"}),
         Action::Submit { task } => {
             let mut text = String::new();

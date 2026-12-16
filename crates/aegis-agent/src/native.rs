@@ -171,12 +171,12 @@ fn store<T>(f: impl FnOnce(&mut Registry) -> Result<T>) -> Result<T> {
         .open(dir.join("lock"))?;
     lock.try_lock()?;
     let path = dir.join("state.json");
-    let mut db = match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Registry::default(),
+    let before = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => serde_json::to_vec(&Registry::default())?,
         Err(e) => return Err(e.into()),
     };
-    let before = serde_json::to_vec(&db)?;
+    let mut db: Registry = serde_json::from_slice(&before)?;
     let out = f(&mut db)?;
     let bytes = serde_json::to_vec(&db)?;
     if bytes != before {
