@@ -139,6 +139,9 @@ fn identity(path: &Path) -> Result<(String, PathBuf)> {
     if lines.next().is_some() {
         return Err("ambiguous Git path".into());
     }
+    project_key(root, &common)
+}
+fn project_key(root: PathBuf, common: &Path) -> Result<(String, PathBuf)> {
     #[cfg(unix)]
     let key = {
         use std::os::unix::fs::MetadataExt;
@@ -247,9 +250,7 @@ impl Registry {
 }
 fn operation(root: &Path, cwd: &Path, call: &Value) -> Option<&'static str> {
     match call["name"].as_str()? {
-        "read_file" | "view_file" | "list_dir" | "grep_search" | "find_by_name" | "search_web" => {
-            return None
-        }
+        name if read_tool(name) => return None,
         "run_command" | "send_command_input" => return Some("shell"),
         "write_file"
         | "edit_file"
@@ -309,13 +310,41 @@ fn operation(root: &Path, cwd: &Path, call: &Value) -> Option<&'static str> {
         "write"
     })
 }
+// Read events at a conventional checkout root need only the common directory ID.
+// Always defer writes, worktrees, subdirectories and environment overrides to Git.
+fn event_identity(cwd: &Path, event: &Value) -> Result<(String, PathBuf)> {
+    if event["hookEventName"] == "PreToolUse"
+        && read_tool(event["toolCall"]["name"].as_str().unwrap_or_default())
+        && ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"]
+            .iter()
+            .all(|v| std::env::var_os(v).is_none())
+    {
+        let root = cwd.canonicalize()?;
+        let common = root.join(".git");
+        if common.is_dir()
+            && !common.is_symlink()
+            && common.join("HEAD").is_file()
+            && common.join("objects").is_dir()
+            && !common.join("commondir").exists()
+        {
+            return project_key(root, &common);
+        }
+    }
+    identity(cwd)
+}
+fn read_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "read_file" | "view_file" | "list_dir" | "grep_search" | "find_by_name" | "search_web"
+    )
+}
 /// Dispatch a documented Antigravity lifecycle event, dropping all prompt text.
 pub fn hook(event: &Value) -> Result<Value> {
     let cwd = Path::new(event["cwd"].as_str().ok_or("missing cwd")?);
     if !cwd.is_absolute() {
         return Ok(json!({}));
     }
-    let Ok((key, root)) = identity(cwd) else {
+    let Ok((key, root)) = event_identity(cwd, event) else {
         return Ok(json!({}));
     };
     let session = event["rootConversationId"]
