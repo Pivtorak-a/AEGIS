@@ -66,6 +66,14 @@ enum Commands {
     /// List providers or install/remove Antigravity lifecycle hooks.
     Integration {
         action: String,
+        /// Register the strict MCP transport through a vendor CLI.
+        #[cfg(target_os = "linux")]
+        #[arg(long, requires = "socket")]
+        provider: Option<String>,
+        /// Absolute path of the dedicated service socket.
+        #[cfg(target_os = "linux")]
+        #[arg(long, requires = "provider")]
+        socket: Option<PathBuf>,
         #[arg(long)]
         dry_run: bool,
     },
@@ -401,7 +409,21 @@ fn run(cli: Cli) -> Result<i32, String> {
             .map_err(|e| e.to_string())?;
             Ok(result.code().unwrap_or(2))
         }
-        Commands::Integration { action, dry_run } => integration::run(&action, dry_run),
+        Commands::Integration {
+            action,
+            dry_run,
+            #[cfg(target_os = "linux")]
+            provider,
+            #[cfg(target_os = "linux")]
+            socket,
+        } => {
+            #[cfg(target_os = "linux")]
+            if let (Some(provider), Some(socket)) = (provider, socket) {
+                return integration::connect(&action, &provider, &socket, dry_run)
+                    .map_err(|e| e.to_string());
+            }
+            integration::run(&action, dry_run)
+        }
         Commands::Setup { dry_run } => integration::run("install", dry_run),
         Commands::Uninstall { dry_run } => integration::run("remove", dry_run),
         Commands::Enable => {

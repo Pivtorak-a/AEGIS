@@ -126,3 +126,118 @@ pub(crate) fn run(action: &str, dry: bool) -> Result<i32, String> {
     println!("{result}");
     Ok(0)
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) fn connect(
+    action: &str,
+    provider: &str,
+    socket: &Path,
+    dry: bool,
+) -> Result<i32, Box<dyn std::error::Error>> {
+    use std::{
+        env,
+        path::PathBuf,
+        process::{Command, Stdio},
+    };
+    const NAME: &str = "aegis-strict";
+    if !socket.is_absolute() {
+        return Err("absolute broker socket required".into());
+    }
+    let home = env::home_dir().ok_or("missing home")?;
+    let config = match provider {
+        "agy" => home.join(".gemini/config/mcp_config.json"),
+        "codex" => env::var_os("CODEX_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".codex"))
+            .join("config.toml"),
+        "claude" => env::var_os("CLAUDE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .unwrap_or(home)
+            .join(".claude.json"),
+        _ => return Err("expected agy, codex or claude".into()),
+    };
+    if !config.is_absolute() || config.is_symlink() {
+        return Err("unsafe provider path".into());
+    }
+    let binary = env::current_exe()?.canonicalize()?;
+    let mut expected = json!({"command":binary,"args":["broker",socket,"mcp"]});
+    if provider == "agy" {
+        expected["disabled"] = json!(false);
+    }
+    if provider == "claude" {
+        expected["type"] = json!("stdio");
+        expected["env"] = json!({});
+    }
+    let load = || -> Result<(Option<String>, Option<Value>), Box<dyn std::error::Error>> {
+        let raw = match fs::read_to_string(&config) {
+            Ok(text) => text,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok((None, None)),
+            Err(e) => return Err(e.into()),
+        };
+        let object: Value = if provider == "codex" {
+            serde_json::to_value(toml::from_str::<toml::Value>(&raw)?)?
+        } else {
+            serde_json::from_str(&raw)?
+        };
+        let servers = &object[if provider == "codex" {
+            "mcp_servers"
+        } else {
+            "mcpServers"
+        }];
+        if !servers.is_null() && !servers.is_object() {
+            return Err("invalid MCP config".into());
+        }
+        Ok((Some(raw), servers.get(NAME).cloned()))
+    };
+    let (old, entry) = load()?;
+    let install = match action {
+        "install" => true,
+        "remove" => false,
+        _ => return Err("expected install or remove".into()),
+    };
+    if entry.as_ref().is_some_and(|v| v != &expected) {
+        return Err("conflicting or edited MCP entry, refusing replacement".into());
+    }
+    if install == entry.is_some() {
+        println!("unchanged");
+        return Ok(0);
+    }
+    if dry {
+        println!("would {action} {NAME} for {provider}");
+        return Ok(0);
+    }
+    if let Some(text) = &old {
+        let file = config.with_extension(format!("{}.bak", aegis_core::generate_run_id()));
+        write_new(&file, text.as_bytes())?;
+        println!("backup {}", file.display());
+    }
+    if load()?.0 != old {
+        return Err("provider configuration changed".into());
+    }
+    let mut c = Command::new("/usr/bin/timeout");
+    c.args([
+        "-k",
+        "2",
+        "25",
+        provider,
+        "mcp",
+        if install { "add" } else { "remove" },
+    ]);
+    if provider == "claude" {
+        c.args(["-s", "user"]);
+    }
+    c.arg(NAME);
+    if install {
+        c.arg("--").arg(binary).arg("broker").arg(socket).arg("mcp");
+    }
+    let result = c
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    if !result.success() || load()?.1 != install.then_some(expected) {
+        return Err("provider update unconfirmed, check settings and backup".into());
+    }
+    println!("{provider} {action} confirmed");
+    Ok(0)
+}
