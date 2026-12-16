@@ -48,7 +48,7 @@ fn task_lock_survives_restart_and_alternate_sessions() -> Result<(), Box<dyn std
     let send = |id: &str, tool: &str, path: &str| {
         cli(
             &["hook"],
-            json!({"hookEventName":"PreToolUse","cwd":root,"conversationId":id,"toolCall":{"name":tool,"args":{"file_path":path}}}),
+            json!({"hookEventName":"PreToolUse","cwd":root,"conversationId":id,"toolCall":{"name":tool,"args":{"Path":path}}}),
         )
     };
     let cmd = |args: &[&str]| cli(args, Value::Null);

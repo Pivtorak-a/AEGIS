@@ -79,6 +79,8 @@ impl Task {
         }
         if self.phase == Phase::Preparing {
             if self.initial == Mode::AutoPrompt {
+                self.requests.truncate(99);
+                self.requests.push("PROMPT".into());
                 return Ok(deny("Owner activation required before edits"));
             }
             self.lock(self.initial, "project")?;
@@ -204,7 +206,10 @@ impl Registry {
             .iter_mut()
             .find(|t| t.id == id)
             .ok_or("missing task")?;
-        task.finish(phase);
+        if task.ended.is_none() {
+            task.finish(phase);
+        }
+        let phase = task.phase;
         Ok(json!({"task":id,"phase":phase}))
     }
     fn start(&mut self, key: &str, root: &Path, session: &str) -> Result<()> {
@@ -255,6 +260,7 @@ fn operation(root: &Path, cwd: &Path, call: &Value) -> Option<&'static str> {
     }
     let args = &call["args"];
     let Some(path) = [
+        "Path",
         "file_path",
         "path",
         "FilePath",
@@ -339,6 +345,13 @@ pub fn hook(event: &Value) -> Result<Value> {
             .iter_mut()
             .find(|t| Some(&t.id) == db.projects[&key].active.as_ref())
             .ok_or("missing task")?;
+        if task.ended.is_some() {
+            return Ok(if op.is_some() {
+                deny("Owner acknowledgement required after failure")
+            } else {
+                json!({})
+            });
+        }
         if task.session != hash(session.as_bytes()) || task.root != root {
             return Ok(
                 if op.is_some() && !matches!(task.locked, Some(Mode::Off | Mode::Monitor)) {
@@ -349,6 +362,9 @@ pub fn hook(event: &Value) -> Result<Value> {
             );
         }
         if name == "Stop" && event["conversationId"] == session && task.phase != Phase::Validating {
+            if task.requests.contains(&"PROMPT".to_string()) && task.locked.is_none() {
+                return Ok(json!({}));
+            }
             if task.operations.is_empty() || matches!(task.locked, Some(Mode::Off | Mode::Monitor))
             {
                 db.close(&key, Phase::Completed)?;
@@ -511,13 +527,25 @@ pub fn validate(path: &Path, binary: &Path, digest: &str) -> Result<Value> {
         } else {
             Phase::Rejected
         };
+        if matches!(phase, Phase::Rejected | Phase::Error) {
+            t.finish(phase);
+            return Ok(json!({"task":id,"phase":phase}));
+        }
         db.close(&key, phase)
     })
 }
 /// Check a detached OpenSSH signature against a separately provisioned signer file.
 pub fn verify(id: &str, signers: &Path, signature: &Path, digest: &str) -> Result<Value> {
+    verify_value(history(Some(id))?, id, signers, signature, digest)
+}
+fn verify_value(
+    value: Value,
+    id: &str,
+    signers: &Path,
+    signature: &Path,
+    digest: &str,
+) -> Result<Value> {
     use std::process::Stdio;
-    let value = history(Some(id))?;
     let mut child = Command::new("ssh-keygen")
         .args(["-Y", "verify", "-I", "owner", "-n", "aegis-task", "-f"])
         .arg(signers)
@@ -542,6 +570,73 @@ pub fn verify(id: &str, signers: &Path, signature: &Path, digest: &str) -> Resul
         "Stale"
     };
     Ok(json!({"task":id,"signature":true,"status":status}))
+}
+
+pub(crate) fn mcp(path: &Path, name: &str, args: &Value) -> Result<Value> {
+    let (key, _) = identity(path)?;
+    store(|db| {
+        let project = db.projects.get(&key);
+        let active = project.and_then(|p| p.active.as_ref());
+        let tasks = || db.tasks.iter().rev().filter(|t| t.project == key);
+        match name {
+            "aegis_list_projects" => Ok(
+                json!({"registered":project.is_some(),"workspace":key,"next":project.map(|p|p.mode),"active":tasks().find(|t|Some(&t.id)==active).map(summary)}),
+            ),
+            "aegis_get_history" => {
+                Ok(json!({"items":tasks().take(50).map(summary).collect::<Vec<_>>()}))
+            }
+            "aegis_get_report" | "aegis_get_task_receipt" | "aegis_verify_task_receipt" => {
+                let id = args["task_id"].as_str().ok_or("task_id required")?;
+                let t = tasks().find(|t| t.id == id).ok_or("task not found")?;
+                let digest = hash(&serde_json::to_vec(&json!(t))?);
+                if name == "aegis_verify_task_receipt" {
+                    let dir = PathBuf::from(std::env::var_os("HOME").ok_or("missing home")?)
+                        .join(".aegis-native/trust");
+                    if !id.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+                        return Err("invalid task id".into());
+                    }
+                    let sha = fs::read_to_string(dir.join("validator.sha256"))?;
+                    return verify_value(
+                        json!(t),
+                        id,
+                        &dir.join("allowed_signers"),
+                        &dir.join(format!("{id}.sig")),
+                        sha.trim(),
+                    );
+                }
+                Ok(
+                    json!({"task":summary(t),"digest":digest,"base":t.baseline,"candidate":t.candidate,"policy":t.policy_hash,"report":t.report.as_ref().map(|r|json!({"digest":r.report_integrity_sha256,"validator":r.validator_binary_sha256,"gates":r.gates.iter().map(|g|(&g.gate,g.status,g.required)).collect::<Vec<_>>()}))}),
+                )
+            }
+            _ => {
+                let request = match name {
+                    "aegis_request_enable" => "ALWAYS_ON".into(),
+                    "aegis_request_disable" => "OFF".into(),
+                    "aegis_register_project" => "REGISTER".into(),
+                    "aegis_set_mode" => {
+                        serde_json::to_value(mode(args["mode"].as_str().ok_or("mode required")?)?)?
+                            .as_str()
+                            .ok_or("bad mode")?
+                            .to_owned()
+                    }
+                    _ => return Err("unknown request".into()),
+                };
+                if let Some(t) = db.tasks.iter_mut().find(|t| Some(&t.id) == active) {
+                    if t.requests.len() >= 100 {
+                        return Err("request limit".into());
+                    }
+                    t.requests.push(request.clone());
+                }
+                if db.requests.len() >= 256 {
+                    db.requests.remove(0);
+                }
+                db.requests.push((key.clone(), request.clone()));
+                Ok(
+                    json!({"applied":false,"requested":request,"authorization":"local CLI required"}),
+                )
+            }
+        }
+    })
 }
 
 #[cfg(test)]

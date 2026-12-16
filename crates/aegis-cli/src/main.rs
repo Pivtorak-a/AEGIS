@@ -217,6 +217,9 @@ enum Commands {
         /// Enable an isolated MCP Apps test widget.
         #[arg(long)]
         ui_probe: bool,
+        /// Enable native evidence and requests for this workspace.
+        #[arg(long)]
+        native: bool,
     },
     /// Inspect host Podman rootless sandbox capability honestly.
     SandboxCheck {
@@ -405,7 +408,8 @@ fn run(cli: Cli) -> Result<i32, String> {
             workspace,
             allow_validate,
             ui_probe,
-        } => cmd_mcp_server(&workspace, allow_validate, ui_probe),
+            native,
+        } => cmd_mcp_server(&workspace, allow_validate, ui_probe, native),
         Commands::SandboxCheck { workspace } => cmd_sandbox_check(&workspace),
         Commands::Verify {
             workspace,
@@ -987,11 +991,17 @@ fn cmd_context(workspace: &Path, task_path: &Path, budget_bytes: usize) -> Resul
     Ok(exit_codes::PASS)
 }
 
-fn cmd_mcp_server(workspace: &Path, allow_validate: bool, ui_probe: bool) -> Result<i32, String> {
+fn cmd_mcp_server(
+    workspace: &Path,
+    allow_validate: bool,
+    ui_probe: bool,
+    native: bool,
+) -> Result<i32, String> {
     let server = McpServer::new(McpServerConfig {
         workspace_root: workspace.to_path_buf(),
         allow_validate,
     });
+    let server = if native { server.with_native() } else { server };
     let server = if ui_probe {
         server.with_ui_probe()
     } else {
