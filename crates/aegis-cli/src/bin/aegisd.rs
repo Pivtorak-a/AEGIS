@@ -2,6 +2,9 @@
 #[cfg(target_os = "linux")]
 #[path = "../authority.rs"]
 mod authority;
+#[cfg(target_os = "linux")]
+#[path = "../isolation.rs"]
+mod isolation;
 
 fn main() -> std::process::ExitCode {
     #[cfg(target_os = "linux")]

@@ -33,12 +33,25 @@ struct Config {
     /// Full reviewed Git baseline.
     #[arg(long)]
     baseline: String,
+    /// Trusted toolchain sysroot (no rustup proxy).
+    #[arg(long)]
+    sysroot: PathBuf,
+    /// Independently pinned rustc binary SHA256.
+    #[arg(long)]
+    rustc_sha256: String,
+    /// Dedicated private Ed25519 signing key.
+    #[arg(long)]
+    key: PathBuf,
 }
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 enum Phase {
     PolicyLocked,
     Executing,
+    Validating,
+    Completed,
+    Rejected,
+    Error,
     Cancelled,
 }
 #[derive(Serialize, Deserialize)]
@@ -48,11 +61,13 @@ struct Task {
     policy: String,
     phase: Phase,
     candidate: Option<String>,
+    created: u64,
 }
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 enum Request {
     Status {},
+    Validate { task: String },
     Submit { task: String, source: String },
     Cancel { task: String },
 }
@@ -85,6 +100,7 @@ impl Authority {
             .ok_or("socket needs directory")?
             .symlink_metadata()?;
         if cfg.agent_uid == 0
+            || cfg.agent_uid == u32::MAX
             || cfg.agent_uid == owner
             || !dir.is_dir()
             || dir.uid() != owner
@@ -105,8 +121,17 @@ impl Authority {
         let lock = fs::File::open(&cfg.state)?;
         lock.try_lock()?;
         let source = fs::read(&cfg.source)?;
+        let key = cfg.key.symlink_metadata()?;
+        if !key.is_file()
+            || key.uid() != owner
+            || key.mode() & 0o077 != 0
+            || !cfg.key.is_absolute()
+            || !cfg.sysroot.is_absolute()
+        {
+            return Err("unsafe signing key or toolchain".into());
+        }
         let policy = hash(&serde_json::to_vec(
-            &json!({"uid":cfg.agent_uid,"baseline":cfg.baseline,"source":hash(&source),"mode":"ALWAYS_ON","scope":"single Rust library"}),
+            &json!({"rustc":cfg.rustc_sha256,"key":cfg.key,"gate":"rustc_metadata_v1","uid":cfg.agent_uid,"baseline":cfg.baseline,"source":hash(&source),"mode":"ALWAYS_ON","scope":"single Rust library"}),
         )?);
         let file = cfg.state.join("task.json");
         let task: Task = match fs::read(&file) {
@@ -117,6 +142,7 @@ impl Authority {
                     policy: policy.clone(),
                     phase: Phase::PolicyLocked,
                     candidate: None,
+                    created: now(),
                 };
                 save(&file, &serde_json::to_vec(&t)?)?;
                 t
@@ -128,11 +154,93 @@ impl Authority {
         }
         Ok((Self { cfg, owner, task }, lock))
     }
+    fn persist(&self) -> Result<()> {
+        save(
+            &self.cfg.state.join("task.json"),
+            &serde_json::to_vec(&self.task)?,
+        )
+    }
+    fn validate(&mut self) -> Result<Value> {
+        let candidate = self.cfg.state.join("candidate.rs");
+        let rustc = self.cfg.sysroot.join("bin/rustc");
+        if self.task.candidate.as_deref() != Some(&aegis_core::compute_sha256_file(&candidate)?)
+            || aegis_core::compute_sha256_file(&rustc)? != self.cfg.rustc_sha256
+        {
+            return Err("identity mismatch".into());
+        }
+        self.task.phase = Phase::Validating;
+        self.persist()?;
+        let status = crate::isolation::drop_to(
+            crate::isolation::isolated()
+                .arg("--ro-bind")
+                .arg(&self.cfg.sysroot)
+                .args(["/rust", "--chdir", "/tmp"]),
+            self.cfg.agent_uid,
+        )
+        .args([
+            "/rust/bin/rustc",
+            "--crate-name",
+            "candidate",
+            "--edition",
+            "2021",
+            "--crate-type",
+            "lib",
+            "--emit",
+            "metadata",
+            "-Funsafe-code",
+            "-",
+            "-o",
+            "/tmp/check.rmeta",
+        ])
+        .stdin(fs::File::open(&candidate)?)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+        let code = status.ok().and_then(|s| s.code());
+        let phase = match code {
+            Some(0) => Phase::Completed,
+            Some(1) => Phase::Rejected,
+            _ => Phase::Error,
+        };
+        let body = json!({"schema":1,"task":self.task.id,"created":self.task.created,"ended":now(),"agent_uid":self.cfg.agent_uid,"baseline":self.cfg.baseline,"policy":self.task.policy,"mode":"ALWAYS_ON","candidate_sha256":self.task.candidate,"validator_sha256":self.cfg.rustc_sha256,"gate":"rustc_metadata_v1","exit":code,"phase":phase});
+        let file = self.cfg.state.join("receipt.json");
+        let encoded = format!("{body}\n");
+        save(&file, encoded.as_bytes())?;
+        let signed = std::process::Command::new("/usr/bin/ssh-keygen")
+            .env_clear()
+            .args(["-Y", "sign", "-n", "aegis-strict-v1", "-f"])
+            .arg(&self.cfg.key)
+            .arg(&file)
+            .stdin(std::process::Stdio::null())
+            .status()?;
+        if !signed.success() {
+            self.task.phase = Phase::Error;
+            self.persist()?;
+            return Err("signing failed".into());
+        }
+        self.task.phase = phase;
+        self.persist()?;
+        Ok(body)
+    }
     fn handle(&mut self, uid: u32, request: Request) -> Result<Value> {
         let mut next = None;
         match request {
             Request::Status {} => {}
-            Request::Cancel { task } if uid == self.owner && task == self.task.id => {
+            Request::Validate { task }
+                if uid == self.owner
+                    && task == self.task.id
+                    && self.task.phase == Phase::Executing =>
+            {
+                return self.validate()
+            }
+            Request::Cancel { task }
+                if uid == self.owner
+                    && task == self.task.id
+                    && !matches!(
+                        self.task.phase,
+                        Phase::Completed | Phase::Rejected | Phase::Cancelled
+                    ) =>
+            {
                 next = Some(Phase::Cancelled)
             }
             Request::Submit { task, source }
@@ -207,4 +315,11 @@ pub(super) fn run() -> Result<()> {
             let _ = timeout(Duration::from_secs(2), auth.serve(socket)).await;
         }
     })
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }

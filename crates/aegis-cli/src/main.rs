@@ -1,6 +1,8 @@
 //! AEGIS CLI entrypoint (`init`, `validate`, `status`, `report`, `bootstrap`).
 
 mod integration;
+#[cfg(target_os = "linux")]
+mod isolation;
 mod native;
 use aegis_agent::{
     build_context_package, load_task_spec, McpServer, McpServerConfig, PodmanSandbox,
@@ -41,6 +43,15 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Run a bounded Linux job with only a read-only disposable checkout.
+    #[cfg(target_os = "linux")]
+    Isolate {
+        workspace: PathBuf,
+        #[arg(long)]
+        uid: u32,
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
     /// List providers or install/remove Antigravity lifecycle hooks.
     Integration {
         action: String,
@@ -342,6 +353,28 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<i32, String> {
     match cli.command {
+        #[cfg(target_os = "linux")]
+        Commands::Isolate {
+            workspace,
+            uid,
+            command,
+        } => {
+            let path = workspace.canonicalize().map_err(|e| e.to_string())?;
+            if uid == 0 || uid == u32::MAX || !path.is_dir() || path.parent().is_none() {
+                return Err("select a dedicated uid and sanitized workspace".into());
+            }
+            let result = isolation::drop_to(
+                isolation::isolated()
+                    .arg("--ro-bind")
+                    .arg(path)
+                    .args(["/work", "--chdir", "/work"]),
+                uid,
+            )
+            .args(command)
+            .status()
+            .map_err(|e| e.to_string())?;
+            Ok(result.code().unwrap_or(2))
+        }
         Commands::Integration { action, dry_run } => integration::run(&action, dry_run),
         Commands::Setup { dry_run } => integration::run("install", dry_run),
         Commands::Uninstall { dry_run } => integration::run("remove", dry_run),
