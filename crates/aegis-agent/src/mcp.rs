@@ -1,6 +1,7 @@
 //! JSON-RPC 2.0 MCP server with strict read-only vs gated execution permissions
 //! and unconditional rejection of policy-tampering or report-spoofing requests.
 
+mod probe;
 use crate::context::{safe_read_context_file, TaskSpec};
 use crate::{build_context_package, AgentError};
 use aegis_codeintel::{compute_change_impact, load_project_map, query_symbols};
@@ -41,6 +42,8 @@ pub struct McpServerConfig {
 #[derive(Debug, Clone)]
 pub struct McpServer {
     cfg: McpServerConfig,
+    native: bool,
+    probe: Option<std::sync::Arc<probe::Probe>>,
 }
 
 #[derive(Deserialize)]
@@ -56,7 +59,23 @@ impl McpServer {
     /// Creates a new `McpServer`.
     #[must_use]
     pub const fn new(cfg: McpServerConfig) -> Self {
-        Self { cfg }
+        Self {
+            cfg,
+            probe: None,
+            native: false,
+        }
+    }
+    /// Allow workspace-scoped native queries and unprivileged mode requests.
+    #[must_use]
+    pub fn with_native(mut self) -> Self {
+        self.native = true;
+        self
+    }
+    /// Advertise a session-local UI test isolated from actual authorization.
+    #[must_use]
+    pub fn with_ui_probe(mut self) -> Self {
+        self.probe = Some(Default::default());
+        self
     }
 
     /// Serves newline-delimited JSON-RPC 2.0 requests from `reader` to `writer`.
@@ -116,10 +135,25 @@ impl McpServer {
                 };
                 rpc_ok(
                     id,
-                    json!({"protocolVersion":version,"serverInfo":{"name":"aegis-mcp","version":env!("CARGO_PKG_VERSION")},"capabilities":{"tools":{}}}),
+                    json!({"protocolVersion":version,"serverInfo":{"name":"aegis-mcp","version":env!("CARGO_PKG_VERSION")},"capabilities":if self.probe.is_some(){json!({"resources":{},"tools":{}})}else{json!({"tools":{}})}}),
                 )
             }
-            "tools/list" => rpc_ok(id, json!({"tools":tool_catalog()})),
+            "resources/list" if self.probe.is_some() => {
+                rpc_ok(id, json!({"resources":[probe::resource()]}))
+            }
+            "resources/read" if self.probe.is_some() && req.params["uri"] == probe::URI => {
+                rpc_ok(id, json!({"contents":[probe::contents()]}))
+            }
+            "tools/list" => {
+                let mut tools = tool_catalog();
+                if self.native {
+                    tools.extend(native_tools());
+                }
+                if self.probe.is_some() {
+                    tools.push(json!({"name":"aegis_ui_probe","description":"Test UI only. Does not authorize changes.","inputSchema":{"type":"object","properties":{"enabled":{"type":"boolean"}},"additionalProperties":false},"_meta":{"ui":{"resourceUri":probe::URI}}}));
+                }
+                rpc_ok(id, json!({"tools":tools}))
+            }
             "tools/call" => {
                 let mut response = self.handle_tool_call(id, &req.params);
                 if let Some(result) = response.get_mut("result") {
@@ -161,7 +195,12 @@ impl McpServer {
             );
         }
 
-        if let Some(tool) = tool_catalog().into_iter().find(|t| t["name"] == name) {
+        let native = self.native && native_tools().iter().any(|t| t["name"] == name);
+        if let Some(tool) = tool_catalog()
+            .into_iter()
+            .chain(native_tools())
+            .find(|t| t["name"] == name)
+        {
             let properties = &tool["inputSchema"]["properties"];
             if args.as_object().is_none_or(|obj| {
                 obj.iter()
@@ -178,7 +217,23 @@ impl McpServer {
                 return rpc_err(id, -32602, "Arguments do not match tool inputSchema");
             }
         }
+        if native {
+            return match crate::native::mcp(&self.cfg.workspace_root, name, &args) {
+                Ok(v) => rpc_ok(id, v),
+                Err(_) => rpc_err(
+                    id,
+                    -32003,
+                    "Native action unavailable. Check registration, arguments and trust material.",
+                ),
+            };
+        }
         match name {
+            "aegis_ui_probe" if self.probe.is_some() => {
+                match self.probe.as_ref().and_then(|p| p.call(&args)) {
+                    Some(v) => rpc_ok(id, v),
+                    None => rpc_err(id, -32602, "Invalid probe request"),
+                }
+            }
             "aegis_read_file" => {
                 let Some(path) = args.get("path").and_then(|v| v.as_str()) else {
                     return rpc_err(id, -32602, "missing `path` argument");
@@ -382,6 +437,14 @@ fn rpc_err(id: Option<Value>, code: i32, message: &str) -> Value {
     })
 }
 
+fn native_tools() -> Vec<Value> {
+    ["aegis_list_projects","aegis_get_history","aegis_get_report","aegis_get_task_receipt","aegis_verify_task_receipt","aegis_request_enable","aegis_request_disable","aegis_set_mode","aegis_register_project"].into_iter().map(|name|{
+ let read=name.starts_with("aegis_get")||name.starts_with("aegis_verify")||name.starts_with("aegis_list");
+ let field=if name.ends_with("receipt")||name.ends_with("report"){Some("task_id")}else if name=="aegis_set_mode"{Some("mode")}else{None};
+ let mut props=json!({});if let Some(k)=field{props[k]=json!({"type":"string"});}
+ json!({"name":name,"description":if read{"Read native evidence for this workspace only"}else{"Record a request only. Requires separate local CLI authorization."},"annotations":{"readOnlyHint":read},"inputSchema":{"type":"object","properties":props,"required":field.into_iter().collect::<Vec<_>>(),"additionalProperties":false}})
+ }).collect()
+}
 fn tool_catalog() -> Vec<Value> {
     let strings = json!({"type":"array","items":{"type":"string"}});
     let string = json!({"type":"string"});

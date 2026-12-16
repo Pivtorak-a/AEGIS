@@ -1,5 +1,7 @@
 //! AEGIS CLI entrypoint (`init`, `validate`, `status`, `report`, `bootstrap`).
 
+mod integration;
+mod native;
 use aegis_agent::{
     build_context_package, load_task_spec, McpServer, McpServerConfig, PodmanSandbox,
 };
@@ -39,6 +41,45 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// List providers or install/remove Antigravity lifecycle hooks.
+    Integration {
+        action: String,
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Install Antigravity hooks.
+    Setup {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Remove managed Antigravity hooks, retain history.
+    Uninstall {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Activate control for future tasks here.
+    Enable,
+    /// Disable control for future tasks here.
+    Disable,
+    /// Inspect project configuration.
+    Config,
+    /// Manage registration (add, remove, list, status, mode, enable, disable, approve, cancel).
+    Project {
+        action: String,
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        mode: Option<String>,
+    },
+    /// Show native task summaries.
+    History,
+    /// Inspect, validate or verify a native task.
+    Task {
+        #[command(subcommand)]
+        command: native::Task,
+    },
+    /// Process an Antigravity lifecycle event on stdin.
+    Hook,
+
     /// Check local tools without building the workspace or installing packages.
     Doctor {
         /// Check tools for the configured optional gates in this directory.
@@ -196,6 +237,12 @@ enum Commands {
         /// Grant execution permission for `aegis_run_validate`.
         #[arg(long)]
         allow_validate: bool,
+        /// Enable an isolated MCP Apps test widget.
+        #[arg(long)]
+        ui_probe: bool,
+        /// Enable native evidence and requests for this workspace.
+        #[arg(long)]
+        native: bool,
     },
     /// Inspect host Podman rootless sandbox capability honestly.
     SandboxCheck {
@@ -276,6 +323,12 @@ struct ReportVerifyOutput {
 }
 
 fn main() -> ExitCode {
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsStr::new("hook")])
+    {
+        return ExitCode::from(u8::try_from(native::hook()).unwrap_or(2));
+    }
     let cli = Cli::parse();
     let code = match run(cli) {
         Ok(c) => c,
@@ -289,6 +342,24 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<i32, String> {
     match cli.command {
+        Commands::Integration { action, dry_run } => integration::run(&action, dry_run),
+        Commands::Setup { dry_run } => integration::run("install", dry_run),
+        Commands::Uninstall { dry_run } => integration::run("remove", dry_run),
+        Commands::Enable => {
+            native::print_result(aegis_agent::native::project("enable", ".".as_ref(), None))
+        }
+        Commands::Disable => {
+            native::print_result(aegis_agent::native::project("disable", ".".as_ref(), None))
+        }
+        Commands::Config => {
+            native::print_result(aegis_agent::native::project("status", ".".as_ref(), None))
+        }
+        Commands::Project { action, path, mode } => native::print_result(
+            aegis_agent::native::project(&action, &path, mode.as_deref()),
+        ),
+        Commands::History => native::print_result(aegis_agent::native::history(None)),
+        Commands::Task { command } => native::run(command),
+        Commands::Hook => Ok(native::hook()),
         Commands::Doctor { workspace, json } => cmd_doctor(&workspace, json),
         Commands::Init {
             workspace,
@@ -377,7 +448,9 @@ fn run(cli: Cli) -> Result<i32, String> {
         Commands::McpServer {
             workspace,
             allow_validate,
-        } => cmd_mcp_server(&workspace, allow_validate),
+            ui_probe,
+            native,
+        } => cmd_mcp_server(&workspace, allow_validate, ui_probe, native),
         Commands::SandboxCheck { workspace } => cmd_sandbox_check(&workspace),
         Commands::Verify {
             workspace,
@@ -959,11 +1032,22 @@ fn cmd_context(workspace: &Path, task_path: &Path, budget_bytes: usize) -> Resul
     Ok(exit_codes::PASS)
 }
 
-fn cmd_mcp_server(workspace: &Path, allow_validate: bool) -> Result<i32, String> {
+fn cmd_mcp_server(
+    workspace: &Path,
+    allow_validate: bool,
+    ui_probe: bool,
+    native: bool,
+) -> Result<i32, String> {
     let server = McpServer::new(McpServerConfig {
         workspace_root: workspace.to_path_buf(),
         allow_validate,
     });
+    let server = if native { server.with_native() } else { server };
+    let server = if ui_probe {
+        server.with_ui_probe()
+    } else {
+        server
+    };
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     server

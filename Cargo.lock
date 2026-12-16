@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "aegis-agent"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "aegis-codeintel",
  "aegis-core",
@@ -12,6 +12,7 @@ dependencies = [
  "aegis-governance",
  "aegis-policy",
  "globset",
+ "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -20,7 +21,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-cli"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "aegis-agent",
  "aegis-codeintel",
@@ -34,11 +35,12 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
 name = "aegis-codeintel"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "aegis-core",
  "cargo_metadata",
@@ -55,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-core"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "hex",
  "jiff",
@@ -68,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-dashboard"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "aegis-codeintel",
  "aegis-core",
@@ -85,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-gates"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "aegis-codeintel",
  "aegis-core",
@@ -104,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-governance"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "aegis-codeintel",
  "aegis-core",
@@ -118,7 +120,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-policy"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "aegis-core",
  "globset",
@@ -130,7 +132,7 @@ dependencies = [
 
 [[package]]
 name = "aegis-verify"
-version = "0.7.2"
+version = "0.8.0"
 dependencies = [
  "aegis-codeintel",
  "aegis-core",

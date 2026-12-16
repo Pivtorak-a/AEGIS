@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0
+
+- Add an opt-in MCP Apps compatibility probe with a test receipt.
+- Track registered Git projects and Antigravity tasks, pin validation and check detached signatures.
+- Discover installed agent CLIs, install reversible Antigravity hooks and query native history over MCP.
+
 ## 0.7.2
 
 - Add an executable isolated CLI and dashboard demonstration with explicit expected pass, stale and rejection results.
