@@ -1,5 +1,7 @@
 //! AEGIS CLI entrypoint (`init`, `validate`, `status`, `report`, `bootstrap`).
 
+#[cfg(target_os = "linux")]
+mod broker;
 mod integration;
 #[cfg(target_os = "linux")]
 mod isolation;
@@ -43,9 +45,18 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Access an independent Linux authority.
+    #[cfg(target_os = "linux")]
+    Broker {
+        socket: PathBuf,
+        #[command(subcommand)]
+        action: broker::Action,
+    },
     /// Run a bounded Linux job with only a read-only disposable checkout.
     #[cfg(target_os = "linux")]
     Isolate {
+        #[arg(long)]
+        socket: Option<PathBuf>,
         workspace: PathBuf,
         #[arg(long)]
         uid: u32,
@@ -354,7 +365,12 @@ fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<i32, String> {
     match cli.command {
         #[cfg(target_os = "linux")]
+        Commands::Broker { socket, action } => {
+            broker::run(&socket, action).map_err(|e| e.to_string())
+        }
+        #[cfg(target_os = "linux")]
         Commands::Isolate {
+            socket,
             workspace,
             uid,
             command,
@@ -363,8 +379,18 @@ fn run(cli: Cli) -> Result<i32, String> {
             if uid == 0 || uid == u32::MAX || !path.is_dir() || path.parent().is_none() {
                 return Err("select a dedicated uid and sanitized workspace".into());
             }
+            let mut profile = isolation::isolated();
+            if let Some(socket) = socket {
+                let client = std::env::current_exe().map_err(|e| e.to_string())?;
+                profile
+                    .arg("--ro-bind")
+                    .arg(socket.canonicalize().map_err(|e| e.to_string())?)
+                    .args(["/broker.sock", "--ro-bind"])
+                    .arg(client)
+                    .arg("/aegis");
+            }
             let result = isolation::drop_to(
-                isolation::isolated()
+                profile
                     .arg("--ro-bind")
                     .arg(path)
                     .args(["/work", "--chdir", "/work"]),
