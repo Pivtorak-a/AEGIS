@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "workspace_name": "aegis",
-  "source_tree_sha256": "63ffd1c3b6a49d74bfdcb0b2dae54e81bb41a6cd1a5d14ae26afc960778de0b6",
+  "source_tree_sha256": "f2270891e413c55765b41eb52488630dd5c3b2e2e6505f5d3fc89ffc6e1fd59e",
   "scip_indexed": true,
   "scip_symbol_count": 1392,
   "crates": [
@@ -1772,15 +1772,15 @@
       "signature": "mod native",
       "file": "crates/aegis-agent/src/lib.rs",
       "line_start": 29,
-      "line_end": 29,
+      "line_end": 30,
       "col_start": 0,
       "col_end": 15,
-      "ident_line": 29,
+      "ident_line": 30,
       "ident_col_start": 8,
       "ident_col_end": 14,
       "is_test": false,
-      "has_doc": false,
-      "doc_summary": null,
+      "has_doc": true,
+      "doc_summary": "Coordinate registered Git projects, native task locks and signed validation evidence.",
       "doc_is_placeholder": false,
       "is_stub_body": false,
       "scip_symbol": null

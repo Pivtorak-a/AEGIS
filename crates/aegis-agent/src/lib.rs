@@ -26,4 +26,5 @@ pub use gateway::{
 };
 pub use mcp::{McpServer, McpServerConfig};
 pub use sandbox::{PodmanSandbox, SandboxConfig, SandboxHostInfo};
+/// Coordinate registered Git projects, native task locks and signed validation evidence.
 pub mod native;
