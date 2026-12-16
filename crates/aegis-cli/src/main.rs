@@ -1,5 +1,6 @@
 //! AEGIS CLI entrypoint (`init`, `validate`, `status`, `report`, `bootstrap`).
 
+mod native;
 use aegis_agent::{
     build_context_package, load_task_spec, McpServer, McpServerConfig, PodmanSandbox,
 };
@@ -39,6 +40,23 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Manage registration (add, remove, list, status, mode, enable, disable, approve, cancel).
+    Project {
+        action: String,
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        mode: Option<String>,
+    },
+    /// Show native task summaries.
+    History,
+    /// Inspect, validate or verify a native task.
+    Task {
+        #[command(subcommand)]
+        command: native::Task,
+    },
+    /// Process an Antigravity lifecycle event on stdin.
+    Hook,
+
     /// Check local tools without building the workspace or installing packages.
     Doctor {
         /// Check tools for the configured optional gates in this directory.
@@ -292,6 +310,12 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<i32, String> {
     match cli.command {
+        Commands::Project { action, path, mode } => native::print_result(
+            aegis_agent::native::project(&action, &path, mode.as_deref()),
+        ),
+        Commands::History => native::print_result(aegis_agent::native::history(None)),
+        Commands::Task { command } => native::run(command),
+        Commands::Hook => Ok(native::hook()),
         Commands::Doctor { workspace, json } => cmd_doctor(&workspace, json),
         Commands::Init {
             workspace,

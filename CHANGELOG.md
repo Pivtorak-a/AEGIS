@@ -3,6 +3,7 @@
 ## 0.8.0
 
 - Add an opt-in MCP Apps compatibility probe with a test receipt.
+- Track registered Git projects and Antigravity tasks, pin validation and check detached signatures.
 
 ## 0.7.2
 
