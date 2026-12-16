@@ -14,7 +14,7 @@ members = [
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 
@@ -56,14 +56,14 @@ tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time"
 toml = "0.8"
 tower = { version = "0.5", features = ["util"] }
 
-aegis-core = { path = "crates/aegis-core", version = "0.8.0" }
-aegis-policy = { path = "crates/aegis-policy", version = "0.8.0" }
-aegis-codeintel = { path = "crates/aegis-codeintel", version = "0.8.0" }
-aegis-governance = { path = "crates/aegis-governance", version = "0.8.0" }
-aegis-verify = { path = "crates/aegis-verify", version = "0.8.0" }
-aegis-gates = { path = "crates/aegis-gates", version = "0.8.0" }
-aegis-agent = { path = "crates/aegis-agent", version = "0.8.0" }
-aegis-dashboard = { path = "crates/aegis-dashboard", version = "0.8.0" }
+aegis-core = { path = "crates/aegis-core", version = "0.9.0" }
+aegis-policy = { path = "crates/aegis-policy", version = "0.9.0" }
+aegis-codeintel = { path = "crates/aegis-codeintel", version = "0.9.0" }
+aegis-governance = { path = "crates/aegis-governance", version = "0.9.0" }
+aegis-verify = { path = "crates/aegis-verify", version = "0.9.0" }
+aegis-gates = { path = "crates/aegis-gates", version = "0.9.0" }
+aegis-agent = { path = "crates/aegis-agent", version = "0.9.0" }
+aegis-dashboard = { path = "crates/aegis-dashboard", version = "0.9.0" }
 
 [profile.release]
 strip = true

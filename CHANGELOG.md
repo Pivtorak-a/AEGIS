@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+
+- Add an isolated Linux proposal broker and authenticated local task service.
+
 ## 0.8.0
 
 - Add an opt-in MCP Apps compatibility probe with a test receipt.
