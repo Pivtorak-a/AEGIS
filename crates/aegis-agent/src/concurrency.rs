@@ -1,6 +1,9 @@
 //! Parallel worktree ConcurrencyController: rejects overlapping task scopes and requires
 //! fresh post-merge re-validation (never trusting individual branch reports across merges).
 
+#[cfg(test)]
+#[path = "../../fixture.rs"]
+mod fixture;
 use crate::context::TaskSpec;
 use crate::AgentError;
 use crate::{AttemptTracker, ExecutionProposal};
@@ -349,8 +352,9 @@ mod tests {
 
     #[test]
     fn rejects_overlapping_parallel_task_scopes() {
-        let dir = std::env::temp_dir().join(aegis_core::generate_run_id());
-        fs::create_dir(&dir).unwrap();
+        let scratch = super::fixture::Fixture::new().unwrap();
+        let dir = scratch.0.clone();
+
         let mut ctrl = ConcurrencyController::new(&dir);
         let t1 = TaskSpec {
             task_id: "t1".into(),

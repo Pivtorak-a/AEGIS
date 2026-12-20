@@ -1,5 +1,7 @@
 //! Strict Linux broker regression tests. Privileged tests require an isolated test host.
 #![cfg(target_os = "linux")]
+#[path = "../../fixture.rs"]
+mod fixture;
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -62,8 +64,9 @@ fn isolated_submission_and_signature() -> Result<()> {
         eprintln!("privileged broker exercise not selected");
         return Ok(());
     };
-    let dir = std::env::temp_dir().join(aegis_core::generate_run_id());
-    fs::create_dir(&dir)?;
+    let scratch = crate::fixture::Fixture::new()?;
+    let dir = scratch.0.clone();
+
     let private = dir.join("private");
     fs::create_dir(&private)?;
     fs::set_permissions(&private, fs::Permissions::from_mode(0o700))?;
@@ -217,6 +220,6 @@ echo 'pub fn value()->u8{2}' | /aegis broker /ipc/service.sock submit "$1""#
     fs::write(proof.join("candidate.rs"), candidate)?;
     fs::write(proof.join("verdict.json"), "{}")?;
     assert!(!verify().status()?.success());
-    fs::remove_dir_all(dir)?;
+    drop(scratch);
     Ok(())
 }

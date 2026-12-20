@@ -68,3 +68,9 @@ aegis-dashboard = { path = "crates/aegis-dashboard", version = "0.9.1" }
 [profile.release]
 strip = true
 lto = "thin"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = 0

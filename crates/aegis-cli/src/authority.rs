@@ -1,4 +1,7 @@
 //! Unprivileged session state, bounded client handling and durable transitions.
+#[cfg(test)]
+#[path = "../../fixture.rs"]
+mod fixture;
 use aegis_agent::session::*;
 use aegis_core::compute_sha256_bytes as hash;
 use serde::{Deserialize, Serialize};
@@ -214,8 +217,9 @@ mod tests {
     use super::*;
     #[test]
     fn restart_never_reopens_submission() -> Result<()> {
-        let path = std::env::temp_dir().join(nonce()?);
-        fs::create_dir(&path)?;
+        let scratch = super::fixture::Fixture::new()?;
+        let path = scratch.0.clone();
+
         let policy = Policy {
             task: nonce()?,
             session: nonce()?,
@@ -255,7 +259,7 @@ mod tests {
         assert_eq!(b.state.phase, Phase::Error);
         assert_eq!(b.state.history.len(), 4);
         assert!(b.handle(101, submit(policy.session.clone())).is_err());
-        fs::remove_dir_all(path)?;
+        drop(scratch);
         Ok(())
     }
 }
