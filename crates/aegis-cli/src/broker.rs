@@ -10,7 +10,7 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
 };
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Subcommand)]
 pub(crate) enum Action {
@@ -18,28 +18,37 @@ pub(crate) enum Action {
     Status,
     /// Recheck a detached signature, task binding, current source and candidate.
     Verify {
-        state: std::path::PathBuf,
+        policy: std::path::PathBuf,
         source: std::path::PathBuf,
         signers: std::path::PathBuf,
-        rustc_sha256: String,
+        #[arg(long)]
+        revoked: Option<std::path::PathBuf>,
+        #[arg(long)]
+        consume: Option<std::path::PathBuf>,
     },
     /// Submit a complete replacement library via stdin.
     Submit { task: String },
-    /// Run the locked compiler gate and sign its outcome (owner).
-    Validate { task: String },
-    /// Cancel unfinished work (owner).
-    Cancel { task: String },
     /// Serve only status and submission tools over MCP stdio.
     Mcp,
 }
-fn call(path: &Path, msg: Value) -> Result<Value> {
+fn call(path: &Path, mut msg: Value) -> Result<Value> {
+    let p = aegis_agent::session::Policy::load(
+        &path
+            .parent()
+            .and_then(Path::parent)
+            .ok_or("session path")?
+            .join("policy.json"),
+    )?;
+    if msg["op"] == "submit" {
+        msg["session"] = json!(p.session);
+    }
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     rt.block_on(async {
-        tokio::time::timeout(Duration::from_secs(55), async {
+        tokio::time::timeout(Duration::from_secs(5), async {
             let mut s = UnixStream::connect(path).await?;
-            if s.peer_cred()?.uid() != 0 {
+            if s.peer_cred()?.uid() != p.daemon {
                 return Err("expected owner service".into());
             }
             s.write_all(format!("{msg}\n").as_bytes()).await?;
@@ -119,52 +128,31 @@ pub(crate) fn run(path: &Path, action: Action) -> Result<i32> {
     let msg = match action {
         Action::Mcp => return serve(path),
         Action::Verify {
-            state,
+            policy,
             source,
             signers,
-            rustc_sha256,
+            revoked,
+            consume,
         } => {
-            let current = call(path, json!({"op":"status"}))?;
-            let file = state.join("receipt.json");
-            let bytes = std::fs::read(&file)?;
-            let mut child = std::process::Command::new("/usr/bin/ssh-keygen")
-                .args(["-Y", "verify", "-I", "owner", "-n", "aegis-strict-v1", "-f"])
-                .arg(signers.canonicalize()?)
-                .arg("-s")
-                .arg(state.join("receipt.json.sig"))
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::null())
-                .spawn()?;
-            child
-                .stdin
-                .take()
-                .ok_or("verification pipe unavailable")?
-                .write_all(&bytes)?;
-            if !child.wait()?.success() {
-                return Err("signature mismatch".into());
+            use aegis_agent::session::*;
+            use std::fs;
+            let p = Policy::load(&policy)?;
+            let v = verify_signature(path, &signers, revoked.as_deref())?;
+            v.check(&p, &fs::read(path.join("candidate.rs"))?)?;
+            if aegis_core::compute_sha256_file(&source)? != p.source_hash {
+                return Err("baseline changed".into());
             }
-            let r: Value = serde_json::from_slice(&bytes)?;
-            let t = &current["task"];
-            if r["schema"] != 1
-                || r["task"] != t["id"]
-                || r["policy"] != t["policy"]
-                || r["baseline"] != current["baseline"]
-                || r["phase"] != t["phase"]
-                || r["candidate_sha256"] != t["candidate"]
-                || r["candidate_sha256"]
-                    != aegis_core::compute_sha256_file(&state.join("candidate.rs"))?
-                || r["baseline_sha256"] != aegis_core::compute_sha256_file(&source)?
-                || r["validator_sha256"] != rustc_sha256
-                || r["gate"] != "rustc_metadata_v1"
-            {
-                return Err("stale or unrelated evidence".into());
+            if let Some(dir) = consume {
+                if now() > p.expires {
+                    return Err("expired".into());
+                }
+                let mut used = fs::File::create_new(dir.join(&p.task))?;
+                used.write_all(p.session.as_bytes())?;
+                used.sync_all()?;
+                fs::File::open(dir)?.sync_all()?;
             }
-            let ok = r["phase"] == "COMPLETED" && r["exit"] == 0;
-            println!(
-                "{}",
-                json!({"signature":true,"gate":r["gate"],"task":r["task"],"passed":ok})
-            );
-            return Ok(if ok { 0 } else { 1 });
+            println!("{}", serde_json::to_string(&v)?);
+            return Ok(0);
         }
         Action::Status => json!({"op":"status"}),
         Action::Submit { task } => {
@@ -175,8 +163,6 @@ pub(crate) fn run(path: &Path, action: Action) -> Result<i32> {
             }
             json!({"op":"submit","task":task,"source":text})
         }
-        Action::Validate { task } => json!({"op":"validate","task":task}),
-        Action::Cancel { task } => json!({"op":"cancel","task":task}),
     };
     let response = call(path, msg)?;
     println!("{response}");

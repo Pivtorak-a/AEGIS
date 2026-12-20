@@ -46,10 +46,12 @@ fn no_service_no_approval() -> Result<()> {
     Ok(())
 }
 
-struct Service(Child);
+struct Service(Child, String);
 impl Drop for Service {
     fn drop(&mut self) {
-        let _ = self.0.kill();
+        let _ = Command::new("/usr/bin/systemctl")
+            .args(["stop", &self.1])
+            .status();
         let _ = self.0.wait();
     }
 }
@@ -69,7 +71,6 @@ fn isolated_submission_and_signature() -> Result<()> {
     fs::create_dir(&source)?;
     let lib = source.join("lib.rs");
     fs::write(&lib, "pub fn value()->u8{1}")?;
-    let socket = dir.join("socket");
     let key = private.join("key");
     assert!(Command::new("/usr/bin/ssh-keygen")
         .args(["-q", "-t", "ed25519", "-N", "", "-f"])
@@ -84,90 +85,138 @@ fn isolated_submission_and_signature() -> Result<()> {
     )?;
     let rustc = std::path::Path::new(sysroot.trim()).join("bin/rustc");
     let digest = aegis_core::compute_sha256_file(&rustc)?;
-    let mut server = Command::new(SERVER);
-    server
-        .arg("--state")
-        .arg(&private)
-        .arg("--socket")
-        .arg(&socket)
-        .args(["--agent-uid", &uid, "--source"])
-        .arg(&lib)
-        .args([
-            "--baseline",
-            &"a".repeat(40),
-            "--sysroot",
-            sysroot.trim(),
-            "--rustc-sha256",
-            &digest,
-            "--key",
-        ])
-        .arg(key);
-    let start = || -> Result<Service> {
-        let mut child = Service(server_for(&server)?);
-        for _ in 0..100 {
-            if child.0.try_wait()?.is_some() {
-                return Err("authority stopped".into());
-            }
-            if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
-                return Ok(child);
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        Err("startup timeout".into())
-    };
-    let broker = || {
-        let mut cmd = Command::new(CLIENT);
-        cmd.arg("broker").arg(&socket);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755))?;
+    for (name, path) in [
+        ("aegis", CLIENT),
+        ("aegisd", SERVER),
+        ("aegis-launcher", env!("CARGO_BIN_EXE_aegis-launcher")),
+        ("aegis-validator", env!("CARGO_BIN_EXE_aegis-validator")),
+        ("aegis-signer", env!("CARGO_BIN_EXE_aegis-signer")),
+    ] {
+        fs::copy(path, dir.join(name))?;
+    }
+    let run = dir.join("session");
+    let launch = || {
+        let mut cmd = Command::new(dir.join("aegis-launcher"));
+        cmd.arg(&run);
         cmd
     };
+    let allowed = private.join("allowed");
+    fs::write(
+        &allowed,
+        format!("owner {}", fs::read_to_string(private.join("key.pub"))?),
+    )?;
+    let n = uid.parse::<u32>()?;
+    let init = launch()
+        .args([
+            "init",
+            "--provider",
+            "test",
+            "--baseline",
+            "413eeed5a530c65c62427f2f4040d1b485a1f598",
+            "--agent",
+            &uid,
+            "--daemon",
+            &(n + 1).to_string(),
+            "--validator",
+            &(n + 2).to_string(),
+            "--signer",
+            &(n + 3).to_string(),
+            "--compiler",
+            &digest,
+            "--allowed",
+        ])
+        .arg(&allowed)
+        .arg("--source")
+        .arg(&lib)
+        .output()?;
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+    let p: Value = serde_json::from_slice(&init.stdout)?;
+    let id = p["task"].as_str().ok_or("task")?;
+    let unit = format!(
+        "aegis-{}-service.service",
+        p["session"].as_str().ok_or("session")?
+    );
+    std::os::unix::fs::chown(&key, Some(n + 3), Some(n + 3))?;
+    fs::rename(key, run.join("signing/key"))?;
+    let socket = run.join("ipc/service.sock");
+    let start = || -> Result<Service> {
+        let service = Service(launch().arg("serve").spawn()?, unit.clone());
+        for _ in 0..100 {
+            if Command::new(CLIENT)
+                .arg("broker")
+                .arg(&socket)
+                .arg("status")
+                .output()?
+                .status
+                .success()
+            {
+                return Ok(service);
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        Err("listener timeout".into())
+    };
     let service = start()?;
-    let status: Value = serde_json::from_slice(&broker().arg("status").output()?.stdout)?;
-    let id = status["task"]["id"].as_str().ok_or("task")?;
     let inside = |script: &str| {
-        Command::new(CLIENT)
-            .arg("isolate")
+        launch()
+            .arg("job")
             .arg(&source)
-            .arg("--socket")
-            .arg(&socket)
-            .args(["--uid", &uid, "--", "/bin/sh", "-c", script, "test", id])
+            .args(["--", "/bin/sh", "-c", script, "test", id, &uid])
             .status()
     };
     assert!(inside(
-        r#"echo overwrite >lib.rs && exit 1
- sh -c 'echo child > child' && exit 1
- /aegis broker /broker.sock cancel "$1" && exit 1
- echo 'pub fn value()->u8{2}' | /aegis broker /broker.sock submit "$1""#
+        r#"test "$(id -u)" = "$2" || exit 1
+echo overwrite >lib.rs && exit 1
+sh -c 'echo child > child' && exit 1
+ln -s /work/lib.rs /tmp/link && echo changed >/tmp/link && exit 1
+echo scratch >/tmp/local || exit 1
+/aegis broker /ipc/service.sock cancel "$1" && exit 1
+echo 'pub fn value()->u8{2}' | /aegis broker /ipc/service.sock submit "$1""#
     )?
     .success());
     assert_eq!(fs::read_to_string(&lib)?, "pub fn value()->u8{1}");
     assert!(!source.join("child").exists());
     drop(service);
     let service = start()?;
-    assert!(!inside(r#"echo replay | /aegis broker /broker.sock submit "$1""#)?.success());
-    assert!(broker().args(["validate", id]).status()?.success());
-    let allowed = private.join("allowed");
-    fs::write(
-        &allowed,
-        format!("owner {}", fs::read_to_string(private.join("key.pub"))?),
-    )?;
-    let verify = || {
-        broker()
-            .arg("verify")
-            .arg(&private)
-            .arg(&lib)
-            .arg(&allowed)
-            .arg(&digest)
+    assert!(!inside(r#"echo replay | /aegis broker /ipc/service.sock submit "$1""#)?.success());
+    let candidate = b"pub fn value()->u8{2}\n";
+    let validate = |hash: &str| {
+        launch()
+            .args(["validate", id, hash, sysroot.trim()])
             .status()
     };
-    assert!(verify()?.success());
-    fs::write(private.join("candidate.rs"), "modified")?;
-    assert!(!verify()?.success());
-    fs::write(private.join("receipt.json"), "{}")?;
-    assert!(!verify()?.success());
+    assert!(!validate("incorrect")?.success());
+    assert!(validate(&aegis_core::compute_sha256_bytes(candidate))?.success());
     drop(service);
+    let proof = run.join("proof");
+    let verify = || {
+        let mut cmd = Command::new(CLIENT);
+        cmd.arg("broker")
+            .arg(&proof)
+            .arg("verify")
+            .arg(run.join("policy.json"))
+            .arg(&lib)
+            .arg(&allowed);
+        cmd
+    };
+    assert!(verify().status()?.success());
+    assert!(!verify()
+        .arg("--revoked")
+        .arg(private.join("key.pub"))
+        .status()?
+        .success());
+    assert!(verify().arg("--consume").arg(&private).status()?.success());
+    assert!(!verify().arg("--consume").arg(&private).status()?.success());
+    fs::write(proof.join("candidate.rs"), "modified")?;
+    assert!(!verify().status()?.success());
+    fs::write(proof.join("candidate.rs"), candidate)?;
+    fs::write(proof.join("verdict.json"), "{}")?;
+    assert!(!verify().status()?.success());
     fs::remove_dir_all(dir)?;
     Ok(())
-}
-fn server_for(cmd: &Command) -> std::io::Result<Child> {
-    Command::new(cmd.get_program()).args(cmd.get_args()).spawn()
 }

@@ -103,6 +103,16 @@ impl Policy {
                 != 4
             || p.task.len() != 64
             || p.session.len() != 64
+            || [
+                &p.session,
+                &p.task,
+                &p.source_hash,
+                &p.compiler_hash,
+                &p.validator_hash,
+                &p.key_id,
+            ]
+            .iter()
+            .any(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit()))
             || p.provider.is_empty()
             || p.provider.len() > 64
             || p.baseline.len() != 40
@@ -221,50 +231,6 @@ pub struct Approval {
     pub approved: u64,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn invalid_gates_never_authorize() -> Result<()> {
-        let p = Policy {
-            task: nonce()?,
-            session: nonce()?,
-            provider: "test".into(),
-            agent: 101,
-            daemon: 102,
-            validator: 103,
-            signer: 104,
-            created: now(),
-            expires: now() + 60,
-            schema: 2,
-            gate: "rustc_metadata_v2".into(),
-            baseline: "a".repeat(40),
-            source_hash: nonce()?,
-            compiler_hash: nonce()?,
-            validator_hash: nonce()?,
-            key_id: nonce()?,
-        };
-        let mut v = Verdict {
-            policy: p.clone(),
-            candidate: hash(b"payload"),
-            validator_version: env!("CARGO_PKG_VERSION").into(),
-            started: now(),
-            ended: now(),
-            exit: 0,
-        };
-        assert!(v.check(&p, b"payload").is_ok());
-        assert!(v.check(&p, b"other").is_err());
-        for code in [-1, 1, 2, 124, 127] {
-            v.exit = code;
-            assert!(v.check(&p, b"payload").is_err());
-        }
-        v.exit = 0;
-        v.policy.session = nonce()?;
-        assert!(v.check(&p, b"payload").is_err());
-        Ok(())
-    }
-}
-
 /// Check detached OpenSSH evidence using independent trust and optional revocations.
 pub fn verify_signature(proof: &Path, allowed: &Path, revoked: Option<&Path>) -> Result<Verdict> {
     use std::process::{Command, Stdio};
@@ -303,4 +269,63 @@ pub fn verify_signature(proof: &Path, allowed: &Path, revoked: Option<&Path>) ->
         return Err("invalid or revoked signature".into());
     }
     Ok(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample() -> Result<Policy> {
+        let p = Policy {
+            task: nonce()?,
+            session: nonce()?,
+            provider: "test".into(),
+            agent: 101,
+            daemon: 102,
+            validator: 103,
+            signer: 104,
+            created: now(),
+            expires: now() + 60,
+            schema: 2,
+            gate: "rustc_metadata_v2".into(),
+            baseline: "a".repeat(40),
+            source_hash: nonce()?,
+            compiler_hash: nonce()?,
+            validator_hash: nonce()?,
+            key_id: nonce()?,
+        };
+        Ok(p)
+    }
+    proptest::proptest! {
+        #[test]
+        fn reject_nonzero_or_wrong_session(code in 1..i32::MAX,session in "[0-9a-f]{64}"){
+            let p=sample().map_err(|e|proptest::test_runner::TestCaseError::fail(e.to_string()))?;
+            let mut v=Verdict{policy:p.clone(),candidate:hash(b"x"),validator_version:env!("CARGO_PKG_VERSION").into(),started:p.created,ended:p.created,exit:code};
+            proptest::prop_assert!(v.check(&p,b"x").is_err());
+            v.exit=0;
+            v.policy.session=session;
+            proptest::prop_assert_eq!(v.check(&p,b"x").is_ok(),v.policy.session==p.session);
+        }
+    }
+    #[test]
+    fn invalid_gates_never_authorize() -> Result<()> {
+        let p = sample()?;
+        let mut v = Verdict {
+            policy: p.clone(),
+            candidate: hash(b"payload"),
+            validator_version: env!("CARGO_PKG_VERSION").into(),
+            started: now(),
+            ended: now(),
+            exit: 0,
+        };
+        assert!(v.check(&p, b"payload").is_ok());
+        assert!(v.check(&p, b"other").is_err());
+        for code in [-1, 1, 2, 124, 127] {
+            v.exit = code;
+            assert!(v.check(&p, b"payload").is_err());
+        }
+        v.exit = 0;
+        v.policy.session = nonce()?;
+        assert!(v.check(&p, b"payload").is_err());
+        Ok(())
+    }
 }

@@ -39,3 +39,7 @@ path = "src/bin/aegis-signer.rs"
 [[bin]]
 name = "aegis-validator"
 path = "src/bin/aegis-validator.rs"
+
+[[bin]]
+name="aegis-launcher"
+path="src/bin/aegis-launcher.rs"
