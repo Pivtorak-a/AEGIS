@@ -26,11 +26,11 @@ fn main() -> aegis_agent::session::Result<()> {
     {
         return Err("untrusted key".into());
     }
-    let body = trusted(&dir.join("proof/verdict.json"))?;
+    let body = trusted(&dir.join("pending/verdict.json"))?;
     let v: Verdict = serde_json::from_slice(&body)?;
-    let bytes = trusted(&dir.join("proof/candidate.rs"))?;
+    let bytes = trusted(&dir.join("pending/candidate.rs"))?;
     v.check(&p, &bytes)?;
-    let approval: Approval = serde_json::from_slice(&trusted(&dir.join("proof/approval.json"))?)?;
+    let approval: Approval = serde_json::from_slice(&trusted(&dir.join("pending/approval.json"))?)?;
     if approval.task != p.task
         || approval.session != p.session
         || approval.candidate != v.candidate

@@ -58,11 +58,17 @@ impl Authority {
                 if a.state.policy != p {
                     return Err("policy drift".into());
                 }
-                if a.state.phase == Phase::Validating {
+                if a.state.phase == Phase::Validating
+                    || (a.state.phase == Phase::PolicyLocked
+                        && a.dir.join("candidate.rs").try_exists()?)
+                {
                     a.transition(Phase::Error, None)?
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if a.dir.join("candidate.rs").try_exists()? {
+                    return Err("missing task journal".into());
+                }
                 a.transition(Phase::PolicyLocked, None)?
             }
             Err(e) => return Err(e.into()),
@@ -85,6 +91,7 @@ impl Authority {
                 && task == p.task
                 && session == p.session
                 && phase == Phase::PolicyLocked
+                && !candidate.try_exists()?
                 && !source.is_empty()
                 && source.len() <= 262144 =>
             {
@@ -127,8 +134,20 @@ impl Authority {
             }
             _ => return Err("denied".into()),
         }
+        let visible = if self.state.phase == Phase::Completed
+            && !self
+                .dir
+                .parent()
+                .ok_or("missing session")?
+                .join("proof")
+                .is_dir()
+        {
+            json!("PUBLISHING")
+        } else {
+            json!(self.state.phase)
+        };
         Ok(
-            json!({"task":{"id":self.state.policy.task,"session":self.state.policy.session,"provider":self.state.policy.provider,"phase":self.state.phase,"candidate":self.state.candidate},"mode":"ALWAYS_ON","baseline":self.state.policy.baseline}),
+            json!({"task":{"id":self.state.policy.task,"session":self.state.policy.session,"provider":self.state.policy.provider,"phase":visible,"candidate":self.state.candidate},"mode":"ALWAYS_ON","baseline":self.state.policy.baseline}),
         )
     }
 }

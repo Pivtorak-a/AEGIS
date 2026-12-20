@@ -138,6 +138,11 @@ pub(crate) fn run(path: &Path, action: Action) -> Result<i32> {
             use std::fs;
             let p = Policy::load(&policy)?;
             let v = verify_signature(path, &signers, revoked.as_deref())?;
+            if fs::read(path.join("committed"))?
+                != aegis_core::compute_sha256_file(&path.join("verdict.json"))?.as_bytes()
+            {
+                return Err("missing or inconsistent publication".into());
+            }
             v.check(&p, &fs::read(path.join("candidate.rs"))?)?;
             if aegis_core::compute_sha256_file(&source)? != p.source_hash {
                 return Err("baseline changed".into());

@@ -68,6 +68,7 @@ fn sibling(name: &str) -> Result<PathBuf> {
 fn publish(path: &Path, data: &[u8]) -> Result<()> {
     atomic(path, data)?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o444))?;
+    fs::File::open(path)?.sync_all()?;
     Ok(())
 }
 fn directory(path: &Path, user: u32, group: u32, mode: u32) -> Result<()> {
@@ -176,7 +177,7 @@ fn validate(dir: &Path, p: &Policy, expected: &str, sysroot: &Path, msg: Value) 
     {
         return Err("validator identity mismatch".into());
     }
-    let proof = dir.join("proof");
+    let proof = dir.join("pending");
     let candidate = msg["source"]
         .as_str()
         .ok_or("missing candidate")?
@@ -249,7 +250,25 @@ fn validate(dir: &Path, p: &Policy, expected: &str, sysroot: &Path, msg: Value) 
     }
     publish(&proof.join("verdict.json.sig"), &signature.stdout)?;
     verify_signature(&proof, &dir.join("allowed"), None)?;
+    // Publish only after a durable acknowledgement from the same authority.
+    let response = invoke(
+        dir,
+        p,
+        Request::Finish {
+            task: p.task.clone(),
+            phase: Phase::Completed,
+        },
+    )?;
+    if response["task"]["phase"] != "PUBLISHING"
+        || response["task"]["id"] != p.task
+        || response["task"]["candidate"] != expected
+        || response["task"]["session"] != p.session
+    {
+        return Err("unconfirmed completion".into());
+    }
     publish(&proof.join("committed"), hash(&output.stdout).as_bytes())?;
+    fs::rename(&proof, dir.join("proof"))?;
+    fs::File::open(dir)?.sync_all()?;
     Ok(Phase::Completed)
 }
 pub(super) fn run() -> Result<()> {
@@ -318,7 +337,9 @@ pub(super) fn run() -> Result<()> {
         directory(&dir.join("state"), daemon, daemon, 0o700)?;
         directory(&dir.join("ipc"), daemon, daemon, 0o711)?;
         directory(&dir.join("signing"), signer, signer, 0o700)?;
-        directory(&dir.join("proof"), 0, signer, 0o710)?;
+        directory(&dir.join("pending"), 0, signer, 0o710)?;
+        publish(&dir.join("ready"), policy.session.as_bytes())?;
+        fs::File::open(dir.parent().ok_or("missing session parent")?)?.sync_all()?;
         println!("{}", serde_json::to_string(&policy)?);
         return Ok(());
     }
@@ -327,6 +348,9 @@ pub(super) fn run() -> Result<()> {
         return Err("unsafe job".into());
     }
     let p = Policy::load(&path)?;
+    if trusted(&dir.join("ready"))? != p.session.as_bytes() {
+        return Err("incomplete provisioning".into());
+    }
     match action {
         Action::Serve => {
             if !low(&p, "service", p.daemon, "aegisd", &dir)?
@@ -371,7 +395,7 @@ pub(super) fn run() -> Result<()> {
             candidate,
             sysroot,
         } if task == p.task => {
-            let lock = fs::File::open(dir.join("proof"))?;
+            let lock = fs::File::open(dir.join("pending"))?;
             lock.try_lock()?;
             let msg = invoke(
                 &dir,
@@ -383,9 +407,17 @@ pub(super) fn run() -> Result<()> {
             )?;
             let result = validate(&dir, &p, &candidate, &sysroot, msg);
             let phase = result.as_ref().copied().unwrap_or(Phase::Error);
-            let reply = invoke(&dir, &p, Request::Finish { task, phase });
+            let reply = if phase == Phase::Completed {
+                invoke(&dir, &p, Request::Status {})
+            } else {
+                invoke(&dir, &p, Request::Finish { task, phase })
+            };
             result?;
-            println!("{}", reply?);
+            let reply = reply?;
+            if phase == Phase::Completed && reply["task"]["phase"] != "COMPLETED" {
+                return Err("publication not visible".into());
+            }
+            println!("{reply}");
             if phase != Phase::Completed {
                 return Err("rejected".into());
             }
