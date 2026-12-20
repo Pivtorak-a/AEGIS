@@ -144,63 +144,44 @@ Finish or cancel outstanding work. Run `aegis project remove .`, then `aegis uni
 
 ## Linux proposal service
 
-The optional aegisd service controls one immutable Rust library proposal per task directory. It enforces a single submission across client reconnects. Only the local owner may validate or cancel. The service runs a pinned rustc metadata check in a separate mount, PID and network namespace, then signs the result using a private OpenSSH key. This checks compilation of a standalone Rust 2021 library with unsafe code forbidden. It does not execute tests, build dependencies, certify a Git commit, modify your repository or authorize merging. Continue to run independent full-workspace validation.
-
-### Deployment boundary
-
-Use a disposable reviewed Linux VM with a trusted operator. This preview requires root for the small owner service and namespace launch. Do not grant the agent root, sudo, host container sockets, writable access to the original checkout, the toolchain or the service account. Use a dedicated unused host UID and matching GID. Keep the executable, configuration, socket directory and ancestors under owner control. The socket accepts connections from local users, then checks kernel peer credentials. The signing key and state must be inaccessible to the agent. One untrusted UID is one principal, regardless of provider or session.
-
-Only jobs explicitly launched through isolate receive the read-only workspace. Ordinary provider commands and the cooperative hooks run with the provider's original permissions. A strict deployment needs a separate account and an independent host policy to prevent alternative write access. Never expose a checkout containing secrets, nested mounts or service sockets. The sandbox exposes system libraries and programs, a private temporary filesystem, procfs and a minimal device tree. It limits CPU time, address space per process, file size, process count and elapsed time. It does not impose aggregate memory or process-tree accounting like a dedicated cgroup. Do not use this preview as the sole containment for hostile workloads.
+This opt-in Linux preview accepts one complete UTF-8 Rust 2021 library proposal (256 KiB maximum). The only signed gate runs rustc metadata generation with unsafe code forbidden. It does not execute tests, build dependencies, certify a Git tree, apply changes or authorize a merge. Use the independent workspace validator separately.
 
 ### Owner setup
 
-Build both binaries with `cargo build --locked --release -p aegis-cli --bins`. Install them in a trusted directory on PATH. The Linux profile uses absolute paths in /usr/bin for bwrap, timeout, prlimit, setpriv and ssh-keygen. Verify the toolchain independently. Prepare the private key in a separate trusted account outside any agent session. This example uses a dedicated test key and assumes an operator-selected AGENT_UID, BASE, SOURCE, SYSROOT and EXPECTED_RUSTC_SHA256. BASE must be the full reviewed Git SHA. SOURCE is an absolute path to the reviewed original file. The owner is responsible for matching this file to BASE. The service hashes the actual source separately.
+Use a disposable systemd VM with cgroups v2 CPU, memory and PID controllers, Bubblewrap, util-linux, GNU coreutils, OpenSSH and a reviewed Rust sysroot. Build with `cargo build --locked --release -p aegis-cli --bins`. Install aegis, aegisd, aegis-launcher, aegis-validator and aegis-signer together in a root-owned, non-writable directory accessible to the service identities. Check the bundle checksums against an independent copy. Never install setuid or give the agent sudo.
+
+Reserve four distinct dedicated UID/GID pairs with no supplementary groups, login sessions or other access to host files. Never reuse an agent identity between providers or concurrent sessions. Keep all ancestors of RUN, binaries, allowed keys, working snapshot and sysroot under operator control. Use short absolute paths for Unix sockets. RUN must be new. BASE is a reviewed 40-digit Git commit. Verify that SOURCE belongs to BASE independently. Pin EXPECTED_RUSTC_SHA256 from the trusted distribution. Only the operator runs launcher commands.
 
 ```sh
 umask 077
-RUN=$(mktemp -d)
-chmod 0711 "$RUN"
-mkdir -m 0700 "$RUN/private"
-ssh-keygen -q -t ed25519 -N '' -f "$RUN/private/signing"
-printf 'owner %s\n' "$(cat "$RUN/private/signing.pub")" > "$RUN/private/allowed"
-aegisd --state "$RUN/private" --socket "$RUN/service.sock" \
-  --agent-uid "$AGENT_UID" --baseline "$BASE" --source "$SOURCE" \
-  --sysroot "$SYSROOT" --rustc-sha256 "$EXPECTED_RUSTC_SHA256" \
-  --key "$RUN/private/signing"
+ssh-keygen -q -t ed25519 -N '' -f "$PRIVATE/test-key"
+printf 'owner %s\n' "$(cat "$PRIVATE/test-key.pub")" > "$PRIVATE/allowed"
+aegis-launcher "$RUN" init --agent "$AGENT_UID" --daemon "$DAEMON_UID" \
+  --validator "$VALIDATOR_UID" --signer "$SIGNER_UID" --provider codex \
+  --baseline "$BASE" --source "$SOURCE" --compiler "$EXPECTED_RUSTC_SHA256" \
+  --allowed "$PRIVATE/allowed"
+install -o "$SIGNER_UID" -g "$SIGNER_UID" -m 0600 "$PRIVATE/test-key" "$RUN/signing/key"
+aegis-launcher "$RUN" serve
 ```
 
-Record RUN for a second owner terminal. Restart with the exact same arguments to recover a task. On interrupted validation, investigate and cancel the outstanding task. Use a fresh directory for a new job. Do not recycle old sockets or delete evidence to unlock a job. No background scan, startup registration or host changes are required.
+Record TASK and SESSION from init. Archive policy.json and allowed independently. Keep PRIVATE outside the session and every provider environment. Use a new key and policy on rotation. Preserve historical public keys and distribute the operator revocation list separately.
 
-### Agent workflow
+### Controlled job and decision
 
-The owner can launch a single bounded job against a sanitized read-only directory.
+In another operator shell, mount only a disposable sanitized snapshot without secrets, submounts, devices or sockets. Commands have no network, a read-only /work and writable scratch in /tmp. No host paths, inherited credentials or candidate-controlled launcher arguments should be supplied. This example submits a synthetic proposal.
 
 ```sh
-aegis isolate "$SANITIZED_DIR" --uid "$AGENT_UID" --socket "$RUN/service.sock" \
-  -- /bin/sh -c '/aegis broker /broker.sock status'
+aegis-launcher "$RUN" job "$SANITIZED_DIR" -- /bin/sh -c \
+  'echo "pub fn value()->u8{2}" | /aegis broker /ipc/service.sock submit "$1"' test "$TASK"
+aegis broker "$RUN/ipc/service.sock" status
+aegis-launcher "$RUN" validate "$TASK" "$REVIEWED_CANDIDATE_SHA256" "$SYSROOT"
+aegis broker "$RUN/proof" verify "$RUN/policy.json" "$SOURCE" "$PRIVATE/allowed"
 ```
 
-Inside that environment, the client is /aegis and the broker is /broker.sock. Supply the entire candidate using `/aegis broker /broker.sock submit "$TASK" < /tmp/candidate.rs`. There is no host path argument. The maximum source size is 256 KiB. Status and submission are also available through `aegis broker /absolute/service.sock mcp` as aegis_strict_status and aegis_strict_submit. A client cannot authorize validation or cancellation via MCP.
+Review the exact candidate bytes independently before supplying the hash. For offline verification, export candidate.rs, verdict.json and verdict.json.sig to a read-only proof directory. Pass a separately trusted root-owned policy and allowed file. Supply `--revoked FILE` for OpenSSH revocations and `--consume DIR` with a persistent private ledger for single-use acceptance. Without consumption, historical signatures can be verified repeatedly. A signature binds the gate, times, policy and digests. It makes no claim about later task state or repository contents. Reject incomplete sessions even if a detached signature survived a crash.
 
-For an existing isolated provider account with access to the socket, choose agy, codex or claude as PROVIDER. Run the following as that account, with the provider executable available and its config idle. Each command targets only the named provider. The Claude configuration uses user scope.
+The existing provider integration command can register `aegis broker SOCKET mcp` for status and submit. Registration alone does not put a host agent into the sandbox.
 
-```sh
-aegis integration install --provider "$PROVIDER" --socket "$SOCKET" --dry-run
-aegis integration install --provider "$PROVIDER" --socket "$SOCKET"
-aegis integration remove --provider "$PROVIDER" --socket "$SOCKET"
-```
+### Recovery and rollback
 
-The installer uses vendor CLI commands, checks the resulting configuration, creates a private backup when a config already exists and refuses to replace a different entry. Use the same binary and socket paths to remove the entry. Backups may contain account settings and must stay private. Installing an MCP entry does not move an existing provider into a sandbox or enable Remote UI.
-
-### Owner decision and rollback
-
-```sh
-aegis broker "$RUN/service.sock" status
-aegis broker "$RUN/service.sock" validate "$TASK"
-aegis broker "$RUN/service.sock" verify "$RUN/private" "$SOURCE" \
-  "$RUN/private/allowed" "$EXPECTED_RUSTC_SHA256"
-```
-
-Verify the public key independently. The receipt namespace is aegis-strict-v1. Verification checks the signature, service task ID, policy, baseline, source, candidate bytes and compiler digest. The signed result applies only to rustc_metadata_v1. A nonzero gate exit fails acceptance even if signed. Failures starting isolation may also produce a nonpassing receipt. Missing signatures fail verification. No assertion protects against an administrator controlling the host or key.
-
-Cancel unfinished tasks with `aegis broker "$RUN/service.sock" cancel "$TASK"`. Remove managed client entries, stop the foreground service and retain the private directory securely. A socket file may remain after termination. No system service is installed. On a dedicated test VM, run `AEGIS_TEST_SANDBOX_UID="$AGENT_UID" cargo test --locked --test strict_broker` to select the privileged regression. Without that variable the privileged body returns early.
+Use `aegis-launcher "$RUN" cancel "$TASK"` before final authorization. On interruption, restart serve with the same directory. Interrupted validation enters ERROR. Retain the old evidence and create a fresh session for retry. Stop the exact transient unit with `systemctl stop "aegis-$SESSION-service.service"` after closing jobs. Remove the MCP entry with `aegis integration remove --provider codex --socket "$RUN/ipc/service.sock"` from the account that installed it. Archive the public evidence and retire the test key per owner policy. Restore the previous standalone CLI if required. Never feed v2 state to the old root service.

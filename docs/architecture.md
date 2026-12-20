@@ -62,3 +62,18 @@ Validation runs Cargo benchmarks with a new CRITERION_HOME. The gate expects one
 ### Component inventory
 
 The SBOM gate stages Rust files, Cargo manifests and the lockfile in a temporary directory. cargo-cyclonedx generates a dependency inventory for the selected manifest. The gate checks key CycloneDX 1.5 fields, reference consistency and SPDX expressions. The pass message includes the artifact hash. This is a limited Cargo profile. Projects using external path dependencies, generated manifests or additional workspace inputs may require a separate inventory. A valid SPDX expression does not establish license compatibility.
+
+## ADR 0091 — Linux proposal authority
+
+The previous listener held root privileges, compiler control and the private key for its lifetime. Separate their responsibilities at OS boundaries. See [the operating procedure](agents.md#linux-proposal-service).
+
+| Caller | Destination | Authority |
+|---|---|---|
+| Owner | aegis-launcher | Provision permissions, start bounded transient units, mount namespaces, drop privileges, approve a digest and cancel |
+| Agent CLI or MCP | aegisd | Kernel peer UID plus task and session for a single submission |
+| Launcher | aegisd | Begin and Finish under the owner identity |
+| Launcher | aegis-validator | Immutable policy, candidate and toolchain mounted read-only |
+| Launcher | aegis-signer | One-use approval bound to the exact successful verdict |
+| Reviewer | aegis | Offline OpenSSH signature, policy, source, candidate and optional replay ledger |
+
+Each directory contains one finite transition history. Validation runs outside the socket loop. Eight agent and two owner connections have separate quotas. Root runs the operator command and mounts the namespaces because unprivileged user namespaces are not assumed. Compiler and signing processes exist only for their respective operations. Future tree validation needs a new gate and a canonical manifest of paths, modes and content hashes. Do not reinterpret a file receipt as a tree attestation.
