@@ -266,10 +266,26 @@ fn validate(dir: &Path, p: &Policy, expected: &str, sysroot: &Path, msg: Value) 
     {
         return Err("unconfirmed completion".into());
     }
-    publish(&proof.join("committed"), hash(&output.stdout).as_bytes())?;
+    publish_verified(dir, p, expected)?;
+    Ok(Phase::Completed)
+}
+
+// Safe to retry only after the daemon persisted the owner's terminal decision.
+fn publish_verified(dir: &Path, p: &Policy, expected: &str) -> Result<()> {
+    let proof = dir.join("pending");
+    if now() > p.expires || dir.join("cancelled").try_exists()? || dir.join("proof").try_exists()? {
+        return Err("expired or closed publication".into());
+    }
+    let v = verify_signature(&proof, &dir.join("allowed"), None)?;
+    v.check(p, &trusted(&proof.join("candidate.rs"))?)?;
+    let body = trusted(&proof.join("verdict.json"))?;
+    if v.candidate != expected || serde_json::from_slice::<Verdict>(&body)? != v {
+        return Err("publication mismatch".into());
+    }
+    publish(&proof.join("committed"), hash(&body).as_bytes())?;
     fs::rename(&proof, dir.join("proof"))?;
     fs::File::open(dir)?.sync_all()?;
-    Ok(Phase::Completed)
+    Ok(())
 }
 pub(super) fn run() -> Result<()> {
     if uid()? != 0 {
@@ -397,6 +413,24 @@ pub(super) fn run() -> Result<()> {
         } if task == p.task => {
             let lock = fs::File::open(dir.join("pending"))?;
             lock.try_lock()?;
+            let status = invoke(&dir, &p, Request::Status {})?;
+            if status["task"]["phase"] == "PUBLISHING" {
+                let owner = fs::File::open(&dir)?;
+                owner.try_lock()?;
+                if status["task"]["candidate"] != candidate
+                    || status["task"]["id"] != task
+                    || status["task"]["session"] != p.session
+                {
+                    return Err("recovery mismatch".into());
+                }
+                publish_verified(&dir, &p, &candidate)?;
+                let result = invoke(&dir, &p, Request::Status {})?;
+                if result["task"]["phase"] != "COMPLETED" {
+                    return Err("publication not confirmed".into());
+                }
+                println!("{result}");
+                return Ok(());
+            }
             let msg = invoke(
                 &dir,
                 &p,
