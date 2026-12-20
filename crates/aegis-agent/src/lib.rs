@@ -28,3 +28,7 @@ pub use mcp::{McpServer, McpServerConfig};
 pub use sandbox::{PodmanSandbox, SandboxConfig, SandboxHostInfo};
 /// Coordinate registered Git projects, native task locks and signed validation evidence.
 pub mod native;
+
+/// Shared Linux task, evidence and IPC contracts.
+#[cfg(target_os = "linux")]
+pub mod session;
