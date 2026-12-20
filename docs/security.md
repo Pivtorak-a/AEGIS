@@ -42,3 +42,9 @@ Trust the owner, kernel, systemd, read-only host tools and libraries, OpenSSH, t
 Only a launcher job receives OS containment. Host agents with alternate write access remain outside the guarantee. No external writes are applied by the broker. A crash between publishing a signature and persisting completion requires manual reconciliation. Session histories are finite, but retention of closed session directories is an operator responsibility.
 
 Use CARGO_INCREMENTAL=0 for one-shot checks. Pass a fresh private --target-dir to the outer Cargo process only. Do not export a common CARGO_TARGET_DIR to nested test projects. Never share writable compiler caches, target directories or sccache between an agent and an independent reviewer. Retain evidence outside disposable build directories and run admission checks before new jobs. Scope TMPDIR with a supervising process for abrupt exits. Rust destructors do not run on SIGKILL.
+
+### Publication boundary in 0.9.1
+
+The launcher stages outputs under pending. The daemon acknowledges its durable decision before the launcher renames the complete directory to proof and syncs its parent. Only the published directory is eligible for export. The committed file is a checksum for completeness. It is unsigned and cannot authenticate a terminal transition to a disconnected verifier. Authenticate the export channel and independently check the final task state. Treat ambiguous recovery, expired grants, orphaned candidates and unverifiable exports as failures. Preserve the directory for investigation. The host administrator and a compromised signer are outside this isolation boundary.
+
+An MCP connection does not place the provider process under the job cgroup. Only commands launched through job get the Linux job boundary. Use a sanitized, immutable snapshot with no secrets, sockets or nested mounts. Networked provider workers are outside the accepted scope.
