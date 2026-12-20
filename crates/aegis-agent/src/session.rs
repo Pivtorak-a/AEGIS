@@ -204,3 +204,103 @@ impl Verdict {
         Ok(())
     }
 }
+
+/// Owner authorization sealed only after checking a validator response.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Approval {
+    /// Locked task.
+    pub task: String,
+    /// Exclusive provider session.
+    pub session: String,
+    /// Digest approved by the operator.
+    pub candidate: String,
+    /// Hash of the exact trusted observation.
+    pub evidence: String,
+    /// Owner authorization timestamp.
+    pub approved: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn invalid_gates_never_authorize() -> Result<()> {
+        let p = Policy {
+            task: nonce()?,
+            session: nonce()?,
+            provider: "test".into(),
+            agent: 101,
+            daemon: 102,
+            validator: 103,
+            signer: 104,
+            created: now(),
+            expires: now() + 60,
+            schema: 2,
+            gate: "rustc_metadata_v2".into(),
+            baseline: "a".repeat(40),
+            source_hash: nonce()?,
+            compiler_hash: nonce()?,
+            validator_hash: nonce()?,
+            key_id: nonce()?,
+        };
+        let mut v = Verdict {
+            policy: p.clone(),
+            candidate: hash(b"payload"),
+            validator_version: env!("CARGO_PKG_VERSION").into(),
+            started: now(),
+            ended: now(),
+            exit: 0,
+        };
+        assert!(v.check(&p, b"payload").is_ok());
+        assert!(v.check(&p, b"other").is_err());
+        for code in [-1, 1, 2, 124, 127] {
+            v.exit = code;
+            assert!(v.check(&p, b"payload").is_err());
+        }
+        v.exit = 0;
+        v.policy.session = nonce()?;
+        assert!(v.check(&p, b"payload").is_err());
+        Ok(())
+    }
+}
+
+/// Check detached OpenSSH evidence using independent trust and optional revocations.
+pub fn verify_signature(proof: &Path, allowed: &Path, revoked: Option<&Path>) -> Result<Verdict> {
+    use std::process::{Command, Stdio};
+    let bytes = fs::read(proof.join("verdict.json"))?;
+    if bytes.len() as u64 > LIMIT {
+        return Err("oversized verdict".into());
+    }
+    let v: Verdict = serde_json::from_slice(&bytes)?;
+    if hash(&fs::read(allowed)?) != v.policy.key_id {
+        return Err("signer not pinned".into());
+    }
+    let mut cmd = Command::new("/usr/bin/ssh-keygen");
+    cmd.env_clear()
+        .args([
+            "-Y",
+            "verify",
+            "-I",
+            "owner",
+            "-n",
+            "aegis-session-v2",
+            "-f",
+        ])
+        .arg(allowed)
+        .arg("-s")
+        .arg(proof.join("verdict.json.sig"));
+    if let Some(list) = revoked {
+        cmd.arg("-r").arg(list);
+    }
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::null()).spawn()?;
+    child
+        .stdin
+        .take()
+        .ok_or("verification channel closed")?
+        .write_all(&bytes)?;
+    if !child.wait()?.success() {
+        return Err("invalid or revoked signature".into());
+    }
+    Ok(v)
+}

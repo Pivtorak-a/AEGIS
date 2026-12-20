@@ -31,3 +31,11 @@ toml.workspace = true
 [[bin]]
 name = "aegisd"
 path = "src/bin/aegisd.rs"
+
+[[bin]]
+name = "aegis-signer"
+path = "src/bin/aegis-signer.rs"
+
+[[bin]]
+name = "aegis-validator"
+path = "src/bin/aegis-validator.rs"
