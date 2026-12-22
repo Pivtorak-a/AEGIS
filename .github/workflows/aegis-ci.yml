@@ -25,4 +25,5 @@ jobs:
           echo "287fd4055e516c612d6beaf04d29413cdea2c3bcbac57d8e0b385f83ec025c5b  $RUNNER_TEMP/opa" | sha256sum -c -
           sudo install -m 0755 "$RUNNER_TEMP/opa" /usr/local/bin/opa
       - run: cargo test --workspace --locked --offline
+      - run: cargo run --locked --offline -p aegis-cli --bin aegis -- docs --check
       - run: cargo test --workspace --doc --locked --offline

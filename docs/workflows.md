@@ -50,3 +50,56 @@ A report records the base and candidate commits, tree and policy hashes, binary 
 ## Read-only dashboard
 
 Run `aegis dashboard --workspace . --bind 127.0.0.1:8080`. Open the overview at /, the dependency diagram at /graph, decisions at /gates, specifications at /requirements, test inventory at /tests and machine status at /api/status. Keep the listener on loopback. A test symbol in the inventory does not establish that it was executed.
+
+## Keep documentation current
+
+`aegis docs` rewrites only the lines between a begin and end marker in the Markdown files of the workspace. Text outside the markers stays yours.
+
+```md
+<!-- aegis:generated policy -->
+<!-- aegis:end -->
+```
+
+| Block | Source |
+| --- | --- |
+| policy | Protected paths, languages, layers and dependency rules from `aegis.toml` |
+| crates | Workspace packages, their Cargo descriptions and internal dependencies |
+| commands | Commands of the installed `aegis` binary |
+
+Run `aegis docs` after a change and `aegis docs --check` in CI. The check exits with `1` when a block is stale. `aegis docs --init` also creates `AGENTS.md` with working rules for coding agents. Protect that file in `aegis.toml`, as new projects from `aegis init` do, so an agent cannot rewrite its own instructions. Generated descriptions come from the checkout, so review them like any other change.
+
+Explanations, decisions and examples are still written by people. The `documentation` gate reports public items that lack them.
+
+## Command reference
+
+<!-- aegis:generated commands -->
+| Command | Purpose |
+| --- | --- |
+| `aegis broker` | Access an independent Linux authority |
+| `aegis integration` | List providers or install/remove Antigravity lifecycle hooks |
+| `aegis setup` | Install Antigravity hooks |
+| `aegis uninstall` | Remove managed Antigravity hooks, retain history |
+| `aegis enable` | Activate control for future tasks here |
+| `aegis disable` | Disable control for future tasks here |
+| `aegis config` | Inspect project configuration |
+| `aegis project` | Manage registration (add, remove, list, status, mode, enable, disable, approve, cancel) |
+| `aegis history` | Show native task summaries |
+| `aegis task` | Inspect, validate or verify a native task |
+| `aegis hook` | Process an Antigravity lifecycle event on stdin |
+| `aegis doctor` | Check local tools without building the workspace or installing packages |
+| `aegis init` | Initialize aegis.toml in a repository |
+| `aegis validate` | Run deterministic validation gates and write commit-bound report |
+| `aegis status` | Display repository status and verify latest commit-bound validation report |
+| `aegis report` | Verify or inspect a previously generated ValidationReport JSON file |
+| `aegis bootstrap` | Manage .aegis/bootstrap frozen ancestor validator artifacts |
+| `aegis map` | Generate, verify, or project Code Intelligence maps (PROJECT_MAP.json / MODULE_MAP.json) |
+| `aegis docs` | Refresh generated documentation blocks and agent instructions |
+| `aegis query` | Query indexed symbols from PROJECT_MAP.json |
+| `aegis impact` | Compute Change Impact over confirmed (and labeled inferred) reverse dependencies |
+| `aegis adopt` | Onboard an existing repository non-destructively with baseline debt ratcheting |
+| `aegis context` | Assemble a budget-enforced ContextPackage for an agent task |
+| `aegis mcp-server` | Run JSON-RPC 2.0 MCP server over stdin/stdout |
+| `aegis sandbox-check` | Inspect host Podman rootless sandbox capability honestly |
+| `aegis verify` | Run deep verification tools (Miri, Loom, cargo-mutants, optional fuzz and Kani) |
+| `aegis dashboard` | Serve the read-only pure-Rust Axum web dashboard (default loopback 127.0.0.1:8080) |
+<!-- aegis:end -->

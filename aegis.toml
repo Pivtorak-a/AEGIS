@@ -44,6 +44,7 @@ justification = "Git ignore rules"
 
 [protected_files]
 paths = [
+    "AGENTS.md",
     "aegis.toml",
     "clippy.toml",
     "rustfmt.toml",

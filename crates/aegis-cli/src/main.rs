@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "linux")]
 mod broker;
+mod docs;
 mod integration;
 mod native;
 use aegis_agent::{
@@ -194,6 +195,18 @@ enum Commands {
         /// Custom output file path for `MODULE_MAP.json` (when `--module` is set).
         #[arg(long)]
         output: Option<PathBuf>,
+    },
+    /// Refresh generated documentation blocks and agent instructions.
+    Docs {
+        /// Workspace root path.
+        #[arg(long, default_value = ".")]
+        workspace: PathBuf,
+        /// Fail if a generated block is out of date, without writing.
+        #[arg(long, conflicts_with = "init")]
+        check: bool,
+        /// Create `AGENTS.md` with working rules for coding agents if it is missing.
+        #[arg(long)]
+        init: bool,
     },
     /// Query indexed symbols from `PROJECT_MAP.json`.
     Query {
@@ -458,6 +471,16 @@ fn run(cli: Cli) -> Result<i32, String> {
             no_scip,
             module.as_deref(),
             output.as_deref(),
+        ),
+        Commands::Docs {
+            workspace,
+            check,
+            init,
+        } => docs::run(
+            &workspace,
+            check,
+            init,
+            &<Cli as clap::CommandFactory>::command(),
         ),
         Commands::Query {
             symbol,
