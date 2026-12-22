@@ -18,5 +18,11 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked --offline -- -D warnings
       - run: cargo install --locked cargo-nextest --version 0.9.152
       - run: cargo install --locked cargo-semver-checks --version 0.52.0
+      - name: Install OPA for the policy tests
+        run: |
+          set -eu
+          curl -sSfL -o "$RUNNER_TEMP/opa" https://github.com/open-policy-agent/opa/releases/download/v1.23.2/opa_linux_amd64_static
+          echo "287fd4055e516c612d6beaf04d29413cdea2c3bcbac57d8e0b385f83ec025c5b  $RUNNER_TEMP/opa" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/opa" /usr/local/bin/opa
       - run: cargo test --workspace --locked --offline
       - run: cargo test --workspace --doc --locked --offline
