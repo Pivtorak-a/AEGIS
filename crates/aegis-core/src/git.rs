@@ -203,6 +203,27 @@ impl GitInspector {
             .collect())
     }
 
+    /// Lists every file path tracked at git revision `rev`.
+    pub fn files_at_rev(&self, rev: &str) -> Result<Vec<String>, CoreError> {
+        let out = self.run_git(&["ls-tree", "-r", "--name-only", "-z", rev])?;
+        Ok(out
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// Lists tracked files whose edits Git is told to hide (`assume-unchanged`, `skip-worktree`).
+    pub fn files_hidden_from_status(&self) -> Result<Vec<String>, CoreError> {
+        let out = self.run_git(&["ls-files", "-v", "-z"])?;
+        Ok(out
+            .split('\0')
+            .filter_map(|line| line.split_once(' '))
+            .filter(|(tag, _)| *tag == "S" || tag.chars().all(|c| c.is_ascii_lowercase()))
+            .map(|(_, path)| path.to_string())
+            .collect())
+    }
+
     /// Reads the UTF-8 contents of `rel_path` at git revision `rev`, returning `None` if absent.
     pub fn file_at_rev(&self, rev: &str, rel_path: &str) -> Result<Option<String>, CoreError> {
         let spec = format!("{rev}:{rel_path}");

@@ -97,6 +97,7 @@ dependencies = [
  "aegis-verify",
  "globset",
  "jiff",
+ "proc-macro2",
  "quote",
  "serde",
  "serde_json",

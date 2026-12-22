@@ -14,6 +14,7 @@ pub mod protected;
 pub mod scope;
 /// AST Test Integrity Gate (`TEST_DELETED`, `TEST_IGNORED`, `TEST_ASSERTION_MUTATED`).
 pub mod test_integrity;
+mod test_surface;
 /// Toolchain gates (`rustfmt`, `cargo check`, `clippy` prod/test profiles, `cargo-nextest`).
 pub mod toolchain;
 

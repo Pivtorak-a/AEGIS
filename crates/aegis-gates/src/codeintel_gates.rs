@@ -1041,13 +1041,17 @@ pub fn run_dependency_gate(
     }
 }
 
-struct SemverBaselineWorktree<'a> {
+pub(crate) struct SemverBaselineWorktree<'a> {
     workspace_root: &'a Path,
     dir: PathBuf,
 }
 
 impl<'a> SemverBaselineWorktree<'a> {
-    fn create(workspace_root: &'a Path, base_rev: &str) -> Result<Self, GateError> {
+    pub(crate) fn path(&self) -> &Path {
+        &self.dir
+    }
+
+    pub(crate) fn create(workspace_root: &'a Path, base_rev: &str) -> Result<Self, GateError> {
         let tmp_parent = GitInspector::new(workspace_root).safe_join_within_root(".aegis/tmp")?;
         fs::create_dir_all(&tmp_parent)?;
         let seq = SEMVER_TMP_COUNTER.fetch_add(1, Ordering::SeqCst);
