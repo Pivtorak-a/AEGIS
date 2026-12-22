@@ -59,11 +59,9 @@ impl Drop for Service {
 }
 
 #[test]
+#[ignore = "needs root and AEGIS_TEST_SANDBOX_UID on a disposable Linux host"]
 fn isolated_submission_and_signature() -> Result<()> {
-    let Ok(uid) = std::env::var("AEGIS_TEST_SANDBOX_UID") else {
-        eprintln!("privileged broker exercise not selected");
-        return Ok(());
-    };
+    let uid = std::env::var("AEGIS_TEST_SANDBOX_UID")?;
     let scratch = crate::fixture::Fixture::new()?;
     let dir = scratch.0.clone();
 

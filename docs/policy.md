@@ -98,7 +98,7 @@ Nineteen policy checks are available. The clean-worktree option and debt ratchet
 | compile | Cargo checks all workspace targets. |
 | lint | Clippy checks production targets and tests separately. |
 | test | nextest succeeds with an executable test set. |
-| test_integrity | Baseline tests retain their assertions, ignore state, panic expectations and conditional guards. Checks active discovery when compilation permits it. |
+| test_integrity | Baseline test code, test helpers, test data and harness settings are unchanged, and every baseline test still runs. See [test integrity](#test-integrity). |
 | map_freshness | An existing or required map matches a rebuild. |
 | architecture | Cargo edges, layer boundaries, module imports and cycles satisfy policy. |
 | documentation | Structural checks on public documentation and placeholder patterns pass. |
@@ -121,3 +121,14 @@ Nineteen policy checks are available. The clean-worktree option and debt ratchet
 | 3 | Report missing, stale or invalid | Obtain fresh evidence from a trusted run. |
 
 An ERROR takes precedence over FAIL. A valid report can describe a failed build. Report verification returns the recorded outcome for a valid current report.
+
+## Test integrity
+
+Adding tests and test modules is allowed. Changing anything an existing test relies on fails the gate until a human approves the file hash in the base `aegis.toml`. This covers test bodies, helpers, test-only crates and modules, referenced data, `.cargo` and nextest settings, and manifest settings that select or build tests. When compilation succeeds, the gate also builds the base commit and requires every test it lists to be listed by the candidate.
+
+The gate is not a sandbox and cannot prove that production code behaves the same outside tests. These still need human review:
+
+- Production code that detects tests by other means, such as process arguments, the executable path or other environment variables.
+- Assertion macros produced by other macros or by approved dependencies.
+- Data files read by a bare file name, or by a path assembled at run time, outside `tests`, `benches`, `fixtures`, `snapshots` and `testdata` directories.
+- Doctests, which this gate and the `test` gate do not run.

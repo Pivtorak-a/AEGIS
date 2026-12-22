@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Close test integrity bypasses: compare the whole baseline test surface, test data and harness settings, and require every baseline test to still run. Legitimate edits to existing tests now need human approval.
+- Run the whole workspace test suite in CI and audit regressions on every pull request.
+- Report the privileged broker test as ignored instead of passing without running.
+
 ## 0.9.1
 
 - Stage signed outputs privately until daemon acknowledgement. Recheck the approved digest and signature on publication recovery.
