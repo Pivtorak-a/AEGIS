@@ -520,3 +520,25 @@ rejected!(production_includes_tests_dir_macro, |r| {
         "include!(\"../tests/support/fake.rs\");\nmod math;",
     );
 });
+
+rejected_with!(
+    included_bare_data_file,
+    |r| {
+        write(r, "tests/i.rs", "#[test]\nfn check() {\n    assert_eq!(p::add(1, 1).to_string(), include_str!(\"want.txt\"));\n}\n");
+        write(r, "tests/want.txt", "2");
+    },
+    |r| write(r, "tests/want.txt", "3")
+);
+rejected_with!(
+    included_bare_data_file_outside_test_dirs,
+    |r| {
+        append(r, "src/math.rs", "\n#[cfg(test)]\nmod data {\n    #[test]\n    fn check() {\n        assert_eq!(super::add(1, 1).to_string(), include_str!(\"want.txt\"));\n    }\n}\n");
+        write(r, "src/want.txt", "2");
+    },
+    |r| write(r, "src/want.txt", "3")
+);
+accepted!(readme_change_is_not_test_data, |r| write(
+    r,
+    "README.md",
+    "# p\n"
+));

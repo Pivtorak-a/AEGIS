@@ -2,7 +2,7 @@
 
 use crate::codeintel_gates::SemverBaselineWorktree;
 use crate::test_surface::{
-    compare, included_sources, is_test_gated, new_markers, parse, string_literals,
+    compare, included_data, included_sources, is_test_gated, new_markers, parse, string_literals,
 };
 use crate::GateError;
 use aegis_core::{
@@ -535,16 +535,9 @@ fn manifest_weakening(before: &toml::Table, after: &toml::Table) -> Vec<String> 
     if let Some(old) = shared(before).as_ref().and_then(toml::Value::as_table) {
         for (name, value) in old {
             let new = shared(after).and_then(|t| t.get(name).cloned());
-            let redirected = [
-                "path",
-                "git",
-                "package",
-                "registry",
-                "features",
-                "default-features",
-            ]
-            .iter()
-            .any(|k| value.get(k) != new.as_ref().and_then(|n| n.get(k)));
+            let redirected = ["path", "git", "package", "registry"]
+                .iter()
+                .any(|k| value.get(k) != new.as_ref().and_then(|n| n.get(k)));
             if redirected {
                 out.push(format!("workspace.dependencies.{name}"));
             }
@@ -634,7 +627,12 @@ fn check_referenced_data(
         })
         .find(|d| files.contains(&normalize(d, "Cargo.toml").unwrap_or_default()))
         .unwrap_or("");
+        let included = included_data(&ast);
         for literal in string_literals(&ast) {
+            // A bare name such as "README.md" is usually a fixture the test writes itself.
+            if !literal.contains('/') && !included.contains(&literal) {
+                continue;
+            }
             for root in [dir, package, ""] {
                 let Some(path) = normalize(root, &literal) else {
                     continue;

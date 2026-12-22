@@ -74,6 +74,10 @@ fn mentions(tokens: &str, word: &str) -> bool {
         .any(|w| w == word)
 }
 
+fn enters_test_dir(tokens: &str) -> bool {
+    tokens.contains("tests/") || tokens.contains("benches/")
+}
+
 fn item_attrs(item: &Item) -> &[Attribute] {
     match item {
         Item::Const(i) => &i.attrs,
@@ -384,7 +388,9 @@ fn markers(file: &File) -> Vec<(&'static str, String)> {
         fn visit_attribute(&mut self, node: &'ast Attribute) {
             if node.path().is_ident("path") {
                 let tokens = node.meta.to_token_stream().to_string();
-                self.0.push(("TEST_ENV_BRANCH", tokens));
+                if enters_test_dir(&tokens) {
+                    self.0.push(("TEST_ENV_BRANCH", tokens));
+                }
             }
             if node.path().is_ident("cfg") || node.path().is_ident("cfg_attr") {
                 let tokens = node.meta.to_token_stream().to_string();
@@ -400,7 +406,7 @@ fn markers(file: &File) -> Vec<(&'static str, String)> {
             {
                 self.0.push(("TEST_ENV_BRANCH", format!("cfg!({tokens})")));
             }
-            if node.path.is_ident("include") {
+            if node.path.is_ident("include") && enters_test_dir(&tokens) {
                 self.0
                     .push(("TEST_ENV_BRANCH", format!("include!({tokens})")));
             }
@@ -459,6 +465,19 @@ pub(crate) fn included_sources(file: &File) -> Vec<String> {
     visitor.0
 }
 
+/// Literal arguments of every `include_str!` and `include_bytes!`, even inside other macros.
+pub(crate) fn included_data(file: &File) -> Vec<String> {
+    let tokens = file.to_token_stream().to_string();
+    string_literals(file)
+        .into_iter()
+        .filter(|literal| {
+            ["include_str", "include_bytes"]
+                .iter()
+                .any(|m| tokens.contains(&format!("{m} ! (\"{literal}\")")))
+        })
+        .collect()
+}
+
 /// Every string literal in `file`, including those nested in macro arguments; any may name data.
 pub(crate) fn string_literals(file: &File) -> Vec<String> {
     fn walk(stream: proc_macro2::TokenStream, out: &mut Vec<String>) {
@@ -489,6 +508,19 @@ mod tests {
             .into_iter()
             .map(|f| f.rule_id)
             .collect()
+    }
+
+    #[test]
+    fn collects_nested_module_tests_and_assertions() {
+        let file = parse("#[cfg(test)] mod tests { #[test] fn adds() { assert_eq!(1 + 1, 2); } }")
+            .unwrap();
+        let found: Vec<Entry> = entries(&file, false)
+            .into_iter()
+            .filter(|e| e.test.is_some())
+            .collect();
+        assert_eq!(found[0].scope, "tests::");
+        assert_eq!(found[0].label, "adds");
+        assert_eq!(found[0].test.as_ref().unwrap().assertions.len(), 1);
     }
 
     #[test]
