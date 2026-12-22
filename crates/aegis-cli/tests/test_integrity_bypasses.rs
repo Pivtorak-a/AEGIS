@@ -542,3 +542,79 @@ accepted!(readme_change_is_not_test_data, |r| write(
     "README.md",
     "# p\n"
 ));
+
+const PROBE: &str = "\n/// Probe.\npub struct Probe;\n";
+const FOREIGN: &str = "impl Drop for crate::math::Probe {\n    fn drop(&mut self) {}\n}\n";
+rejected_with!(
+    foreign_impl_in_new_inline_test_module,
+    |r| append(r, "src/math.rs", PROBE),
+    |r| append(
+        r,
+        "src/math.rs",
+        &format!("\n#[cfg(test)]\nmod hook {{\n{FOREIGN}}}\n")
+    )
+);
+rejected_with!(
+    foreign_impl_in_new_test_module_file,
+    |r| append(r, "src/math.rs", PROBE),
+    |r| {
+        append(r, "src/lib.rs", "\n#[cfg(test)]\nmod hook;\n");
+        write(r, "src/hook.rs", FOREIGN);
+    }
+);
+accepted!(new_test_module_file_with_local_fake, |r| {
+    append(r, "src/lib.rs", "\n#[cfg(test)]\nmod extra;\n");
+    write(r, "src/extra.rs", "struct Fake;\nimpl Default for Fake {\n    fn default() -> Self {\n        Self\n    }\n}\n\n#[test]\nfn extra() {\n    let _ = Fake::default();\n}\n");
+});
+
+rejected_with!(
+    inherent_impl_in_new_test_module,
+    |r| append(r, "src/math.rs", PROBE),
+    |r| {
+        append(r, "src/math.rs", "\n#[cfg(test)]\nmod hook {\n    impl super::Probe {\n        pub fn clone(&self) {}\n    }\n}\n")
+    }
+);
+rejected!(ignore_through_cfg_attr, |r| edit(
+    r,
+    "tests/t.rs",
+    "#[test]\nfn adds",
+    "#[test]\n#[cfg_attr(all(), ignore)]\nfn adds"
+));
+rejected!(should_panic_added, |r| edit(
+    r,
+    "tests/t.rs",
+    "#[test]\nfn adds",
+    "#[test]\n#[should_panic]\nfn adds"
+));
+rejected!(test_file_moved_and_weakened, |r| {
+    git(r, &["mv", "tests/t.rs", "tests/renamed.rs"]);
+    edit(r, "tests/renamed.rs", "common::four()", "p::add(2, 2)");
+});
+rejected!(all_integration_tests_removed, |r| fs::remove_file(
+    r.join("tests/t.rs")
+)
+.unwrap());
+rejected!(harness_disabled, |r| write(
+    r,
+    "Cargo.toml",
+    &format!("{MANIFEST}\n[[test]]\nname = \"t\"\nharness = false\n")
+));
+rejected!(module_behind_new_feature, |r| {
+    write(
+        r,
+        "Cargo.toml",
+        &format!("{MANIFEST}\n[features]\noff = []\n"),
+    );
+    edit(
+        r,
+        "src/lib.rs",
+        "mod math;",
+        "#[cfg(feature = \"off\")]\nmod math;",
+    );
+    edit(
+        r,
+        "src/lib.rs",
+        "pub use math::add;",
+        "/// Stub.\n#[must_use]\npub fn add(a: u32, b: u32) -> u32 {\n    a + b\n}",
+    );
+});

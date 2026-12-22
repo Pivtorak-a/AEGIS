@@ -448,6 +448,65 @@ pub(crate) fn new_markers(path: &str, base: Option<&File>, current: &File) -> Ve
     out
 }
 
+/// Impls in test-only code for types declared elsewhere; they act on the whole crate.
+pub(crate) fn foreign_impls(path: &str, items: &[Item]) -> Vec<GateFinding> {
+    #[derive(Default)]
+    struct Impls {
+        local: Vec<String>,
+        implemented: Vec<String>,
+    }
+    impl<'ast> Visit<'ast> for Impls {
+        fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
+            self.local.push(node.ident.to_string());
+        }
+        fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
+            self.local.push(node.ident.to_string());
+        }
+        fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
+            {
+                let name = match &*node.self_ty {
+                    syn::Type::Path(p) if p.path.segments.len() == 1 => {
+                        p.path.segments[0].ident.to_string()
+                    }
+                    other => other.to_token_stream().to_string(),
+                };
+                self.implemented.push(name);
+            }
+        }
+    }
+    let mut visitor = Impls::default();
+    for item in items {
+        visitor.visit_item(item);
+    }
+    visitor
+        .implemented
+        .iter()
+        .filter(|name| !visitor.local.contains(name))
+        .map(|name| {
+            finding(
+                "TEST_SUPPORT_CHANGED",
+                path,
+                format!("New test-only code adds an impl for outside type `{name}`"),
+            )
+        })
+        .collect()
+}
+
+/// Test-gated inline modules at any depth.
+pub(crate) fn gated_modules(items: &[Item]) -> Vec<&syn::ItemMod> {
+    let mut out = Vec::new();
+    for item in items {
+        if let Item::Mod(module) = item {
+            if is_test_gated(&module.attrs) {
+                out.push(module);
+            } else if let Some((_, children)) = &module.content {
+                out.extend(gated_modules(children));
+            }
+        }
+    }
+    out
+}
+
 /// Literal arguments of every `include!` in `file`, which splices Rust source into it.
 pub(crate) fn included_sources(file: &File) -> Vec<String> {
     struct Includes(Vec<String>);

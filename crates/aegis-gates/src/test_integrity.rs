@@ -2,7 +2,8 @@
 
 use crate::codeintel_gates::SemverBaselineWorktree;
 use crate::test_surface::{
-    compare, included_data, included_sources, is_test_gated, new_markers, parse, string_literals,
+    compare, foreign_impls, gated_modules, included_data, included_sources, is_test_gated,
+    new_markers, parse, string_literals,
 };
 use crate::GateError;
 use aegis_core::{
@@ -41,7 +42,8 @@ pub fn run_test_integrity_gate_with_runner(
         .and_then(|raw| toml::from_str::<AegisConfig>(&raw).ok());
     let changed = inspector.changed_files_since(Some(base_rev))?;
     let mut findings = Vec::new();
-    let tree = TestTree::load(inspector, base_rev)?;
+    let tree = TestTree::at_rev(inspector, base_rev)?;
+    let candidate_tree = TestTree::candidate(inspector)?;
     for path in inspector.files_hidden_from_status()? {
         findings.push(finding(
             "TEST_HIDDEN_FROM_GIT",
@@ -82,6 +84,7 @@ pub fn run_test_integrity_gate_with_runner(
             approved,
             &changed,
             &tree,
+            &candidate_tree,
             &mut findings,
         )?;
     }
@@ -222,17 +225,33 @@ fn is_approved(
 struct TestTree(BTreeSet<String>);
 
 impl TestTree {
-    fn load(inspector: &GitInspector, base_rev: &str) -> Result<Self, GateError> {
-        let files = inspector.files_at_rev(base_rev)?;
+    fn at_rev(inspector: &GitInspector, base_rev: &str) -> Result<Self, GateError> {
+        Self::load(inspector.files_at_rev(base_rev)?, |path| {
+            Ok(inspector.file_at_rev(base_rev, path)?)
+        })
+    }
+
+    fn candidate(inspector: &GitInspector) -> Result<Self, GateError> {
+        Self::load(inspector.list_workspace_files()?, |path| {
+            Ok(inspector
+                .safe_join_within_root(path)
+                .ok()
+                .and_then(|full| fs::read_to_string(full).ok()))
+        })
+    }
+
+    fn load(
+        files: Vec<String>,
+        read: impl Fn(&str) -> Result<Option<String>, GateError>,
+    ) -> Result<Self, GateError> {
         let mut roots = BTreeSet::new();
         let (mut dev_only, mut normal) = (BTreeSet::new(), BTreeSet::new());
         for manifest in files
             .iter()
             .filter(|f| *f == "Cargo.toml" || f.ends_with("/Cargo.toml"))
         {
-            let Some(table) = inspector
-                .file_at_rev(base_rev, manifest)?
-                .and_then(|raw| toml::from_str::<toml::Table>(&raw).ok())
+            let Some(table) =
+                read(manifest)?.and_then(|raw| toml::from_str::<toml::Table>(&raw).ok())
             else {
                 continue;
             };
@@ -275,10 +294,7 @@ impl TestTree {
         let tracked: BTreeSet<&String> = files.iter().collect();
         let mut edges = Vec::new();
         for file in files.iter().filter(|f| f.ends_with(".rs")) {
-            if let Some(ast) = inspector
-                .file_at_rev(base_rev, file)?
-                .and_then(|s| parse(&s))
-            {
+            if let Some(ast) = read(file)?.and_then(|s| parse(&s)) {
                 let (dir, name) = file.rsplit_once('/').unwrap_or(("", file.as_str()));
                 // Crate roots and `mod.rs` own their directory; other files own a subdirectory.
                 let owns_dir =
@@ -369,6 +385,7 @@ fn check_rust_file(
     approved: bool,
     changed: &[ChangedFile],
     tree: &TestTree,
+    candidate_tree: &TestTree,
     findings: &mut Vec<GateFinding>,
 ) -> Result<(), GateError> {
     let base = inspector
@@ -390,6 +407,30 @@ fn check_rust_file(
             && (has_component(path, "tests") || has_component(path, "benches"));
         if !approved && !test_file && !new_test_file {
             findings.extend(new_markers(path, base.as_ref(), ast));
+        }
+    }
+    if let Some(ast) = &current {
+        // Integration tests and benches are separate crates and cannot affect the library.
+        let separate_crate = has_component(path, "tests") || has_component(path, "benches");
+        if !approved && !separate_crate && !test_file {
+            if base.is_none() && candidate_tree.contains(path) {
+                findings.extend(foreign_impls(path, &ast.items));
+            } else {
+                let known: Vec<String> = base
+                    .as_ref()
+                    .map(|b| gated_modules(&b.items))
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|m| m.ident.to_string())
+                    .collect();
+                for module in gated_modules(&ast.items) {
+                    if let Some((_, items)) = &module.content {
+                        if !known.contains(&module.ident.to_string()) {
+                            findings.extend(foreign_impls(path, items));
+                        }
+                    }
+                }
+            }
         }
     }
     let Some(base) = base else {
