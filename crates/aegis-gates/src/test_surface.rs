@@ -400,6 +400,10 @@ fn markers(file: &File) -> Vec<(&'static str, String)> {
             {
                 self.0.push(("TEST_ENV_BRANCH", format!("cfg!({tokens})")));
             }
+            if node.path.is_ident("include") {
+                self.0
+                    .push(("TEST_ENV_BRANCH", format!("include!({tokens})")));
+            }
             visit::visit_macro(self, node);
         }
         fn visit_lit_str(&mut self, node: &'ast syn::LitStr) {
@@ -436,6 +440,23 @@ pub(crate) fn new_markers(path: &str, base: Option<&File>, current: &File) -> Ve
         }
     }
     out
+}
+
+/// Literal arguments of every `include!` in `file`, which splices Rust source into it.
+pub(crate) fn included_sources(file: &File) -> Vec<String> {
+    struct Includes(Vec<String>);
+    impl<'ast> Visit<'ast> for Includes {
+        fn visit_macro(&mut self, node: &'ast Macro) {
+            if node.path.is_ident("include") {
+                if let Ok(literal) = syn::parse2::<syn::LitStr>(node.tokens.clone()) {
+                    self.0.push(literal.value());
+                }
+            }
+        }
+    }
+    let mut visitor = Includes(Vec::new());
+    visitor.visit_file(file);
+    visitor.0
 }
 
 /// Every string literal in `file`, including those nested in macro arguments; any may name data.

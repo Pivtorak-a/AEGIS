@@ -1,7 +1,9 @@
 //! Test Integrity Gate: AST-level verification against deleted, ignored, or mutated baseline tests.
 
 use crate::codeintel_gates::SemverBaselineWorktree;
-use crate::test_surface::{compare, is_test_gated, new_markers, parse, string_literals};
+use crate::test_surface::{
+    compare, included_sources, is_test_gated, new_markers, parse, string_literals,
+};
 use crate::GateError;
 use aegis_core::{
     ChangedFile, GateEvidence, GateFinding, GateResult, GateStatus, GitInspector, ToolRunner,
@@ -286,6 +288,11 @@ impl TestTree {
                 } else {
                     normalize(dir, name.trim_end_matches(".rs")).unwrap_or_default()
                 };
+                for source in included_sources(&ast) {
+                    if let Some(child) = normalize(dir, &source).filter(|c| tracked.contains(c)) {
+                        edges.push((file.clone(), child, false));
+                    }
+                }
                 declarations(&ast.items, dir, &own, false, &mut |candidate, gated| {
                     if tracked.contains(&candidate) {
                         edges.push((file.clone(), candidate, gated));
@@ -495,8 +502,12 @@ fn manifest_weakening(before: &toml::Table, after: &toml::Table) -> Vec<String> 
             v.get("test").and_then(toml::Value::as_bool) == Some(false)
                 || v.get("harness").and_then(toml::Value::as_bool) == Some(false)
         };
+        // A new test or bench entry with a custom path can hijack an auto-discovered target name.
+        let suspicious = |v: &toml::Value| {
+            disabled(v) || (matches!(target, "test" | "bench") && v.get("path").is_some())
+        };
         if old.iter().any(|v| !new.contains(v))
-            || new.iter().any(|v| !old.contains(v) && disabled(v))
+            || new.iter().any(|v| !old.contains(v) && suspicious(v))
         {
             out.push(format!("[[{target}]]"));
         }
@@ -506,6 +517,36 @@ fn manifest_weakening(before: &toml::Table, after: &toml::Table) -> Vec<String> 
         for (name, value) in old.into_iter().flatten() {
             if get(after, section, name).as_ref() != Some(value) {
                 out.push(format!("{section}.{name}"));
+            }
+        }
+    }
+    let dev = |t: &toml::Table| {
+        t.get("dev-dependencies")
+            .and_then(|v| v.as_table())
+            .cloned()
+    };
+    for (name, value) in dev(after).into_iter().flatten() {
+        let old = get(before, "dev-dependencies", &name);
+        if old.is_none() && (value.get("path").is_some() || value.get("package").is_some()) {
+            out.push(format!("dev-dependencies.{name}"));
+        }
+    }
+    let shared = |t: &toml::Table| get(t, "workspace", "dependencies");
+    if let Some(old) = shared(before).as_ref().and_then(toml::Value::as_table) {
+        for (name, value) in old {
+            let new = shared(after).and_then(|t| t.get(name).cloned());
+            let redirected = [
+                "path",
+                "git",
+                "package",
+                "registry",
+                "features",
+                "default-features",
+            ]
+            .iter()
+            .any(|k| value.get(k) != new.as_ref().and_then(|n| n.get(k)));
+            if redirected {
+                out.push(format!("workspace.dependencies.{name}"));
             }
         }
     }

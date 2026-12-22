@@ -438,3 +438,85 @@ rejected!(skip_worktree_edit, |r| {
     );
     edit(r, "tests/common/mod.rs", "    4\n", "    5\n");
 });
+
+rejected!(new_target_hijacks_test_file, |r| {
+    let fake = "#[test]\nfn adds() {}\n\n#[test]\nfn golden() {}\n";
+    write(r, "fake.rs", fake);
+    write(
+        r,
+        "Cargo.toml",
+        &format!("{MANIFEST}\n[[test]]\nname = \"t\"\npath = \"fake.rs\"\n"),
+    );
+});
+rejected!(new_self_dev_dependency_enables_feature, |r| {
+    write(r, "Cargo.toml", &format!("{MANIFEST}\n[features]\nfake = []\n\n[dev-dependencies]\np = {{ path = \".\", features = [\"fake\"] }}\n"));
+    edit(
+        r,
+        "src/math.rs",
+        "    a + b\n",
+        "    if cfg!(feature = \"fake\") {\n        return a + b;\n    }\n    0\n",
+    );
+    assert!(run(r, "cargo", &["generate-lockfile", "--offline"])
+        .status
+        .success());
+});
+rejected_with!(
+    workspace_dependency_redirected,
+    |r| {
+        write(r, "Cargo.toml", &format!("{MANIFEST}\n[workspace]\nmembers = [\"real\", \"fake\"]\n\n[workspace.dependencies]\nutil = {{ path = \"real\" }}\n\n[dev-dependencies]\nutil = {{ workspace = true }}\n"));
+        for (dir, value) in [("real", "2"), ("fake", "3")] {
+            write(
+                r,
+                &format!("{dir}/Cargo.toml"),
+                "[package]\nname = \"util\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            );
+            if dir == "fake" {
+                edit(r, "fake/Cargo.toml", "\"util\"", "\"util2\"");
+            }
+            write(r, &format!("{dir}/src/lib.rs"), &format!("//! Helpers.\n/// Expected.\n#[must_use]\npub fn expected() -> u32 {{\n    {value}\n}}\n"));
+        }
+        write(
+            r,
+            "Cargo.toml",
+            &fs::read_to_string(r.join("Cargo.toml"))
+                .unwrap()
+                .replace("\"real\", \"fake\"", "\"real\""),
+        );
+    },
+    |r| {
+        edit(
+            r,
+            "Cargo.toml",
+            "util = { path = \"real\" }",
+            "util = { path = \"fake\", package = \"util2\" }",
+        );
+        assert!(run(r, "cargo", &["generate-lockfile", "--offline"])
+            .status
+            .success());
+    }
+);
+rejected_with!(
+    included_rust_helper,
+    |r| {
+        write(
+            r,
+            "shared/expected.rs",
+            "fn expected() -> u32 {\n    2\n}\n",
+        );
+        write(r, "tests/i.rs", "include!(\"../shared/expected.rs\");\n\n#[test]\nfn check() {\n    assert_eq!(p::add(1, 1), expected());\n}\n");
+    },
+    |r| edit(r, "shared/expected.rs", "    2\n", "    3\n")
+);
+rejected!(production_includes_tests_dir_macro, |r| {
+    write(
+        r,
+        "tests/support/fake.rs",
+        "macro_rules! assert_eq {\n    ($($t:tt)*) => {};\n}\n",
+    );
+    edit(
+        r,
+        "src/lib.rs",
+        "mod math;",
+        "include!(\"../tests/support/fake.rs\");\nmod math;",
+    );
+});
