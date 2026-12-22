@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.2
 
 - Close test integrity bypasses: compare the whole baseline test surface, test data and harness settings, and require every baseline test to still run. Legitimate edits to existing tests now need human approval.
 - Run the whole workspace test suite in CI and audit regressions on every pull request.
