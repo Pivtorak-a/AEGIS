@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- Add an isolated Linux proposal broker and authenticated local task service.
+- Sign single-file compiler receipts, verify freshness, manage strict MCP entries and optimize read-only hook dispatch.
+
 ## 0.8.0
 
 - Add an opt-in MCP Apps compatibility probe with a test receipt.

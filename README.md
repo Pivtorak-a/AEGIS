@@ -6,7 +6,7 @@
 
 [![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-0891b2)](LICENSE)
-[![Preview 0.8.0](https://img.shields.io/badge/version-0.8.0%20preview-d97706)](CHANGELOG.md)
+[![Preview 0.9.0](https://img.shields.io/badge/version-0.9.0%20preview-d97706)](CHANGELOG.md)
 [![Rust checks](https://github.com/Pivtorak-a/AEGIS/actions/workflows/aegis-ci.yml/badge.svg)](https://github.com/Pivtorak-a/AEGIS/actions/workflows/aegis-ci.yml)
 [![MCP](https://img.shields.io/badge/MCP-agent%20integration-334155)](docs/agents.md)
 
@@ -23,7 +23,7 @@
 
 A coding agent can make a failing test disappear, change a public method without updating its documentation, or touch files outside its task. A green build alone cannot answer those review questions. AEGIS compares the proposed change with an approved ancestor, runs local checks, and records the evidence for a human reviewer.
 
-AEGIS works on Cargo workspaces in Git. It runs locally, uses no model API and requires no account. The same checks work for human-authored changes. Version 0.8.0 is a **preview**. Use it alongside normal review and CI. Start with a trusted repository and a disposable checkout.
+AEGIS works on Cargo workspaces in Git. It runs locally, uses no model API and requires no account. The same checks work for human-authored changes. Version 0.9.0 is a **preview**. Use it alongside normal review and CI. Start with a trusted repository and a disposable checkout.
 
 ## Review pipeline
 
@@ -113,3 +113,5 @@ Cargo, tests, benchmarks, procedural macros and language tooling can execute pro
 Choose either the [MIT License](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE). Commercial use is welcome under either license. AEGIS adds no commercial-use restrictions. Third-party dependencies and external tools retain their own licenses.
 
 See the [experimental native agent workflow](docs/agents.md#native-workflow) for Antigravity hooks, task locks and signed evidence.
+
+The [Linux proposal service](docs/agents.md#linux-proposal-service) provides an optional isolated single-file Rust gate with signed receipts. Use only in a dedicated test environment.
