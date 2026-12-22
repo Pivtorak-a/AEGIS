@@ -1,7 +1,6 @@
 name: AEGIS demo and regressions
 on:
   pull_request:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
