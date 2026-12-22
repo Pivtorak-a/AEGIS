@@ -467,6 +467,7 @@ paths = [
     ".aegis/bootstrap/**",
     ".config/nextest.toml",
     "specs/**",
+    "AGENTS.md",
     "crates/aegis-cli/tests/phase*_negative.rs",
     "crates/aegis-cli/tests/phase*_governance.rs",
 ]

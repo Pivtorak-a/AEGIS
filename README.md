@@ -96,6 +96,8 @@ Follow the [ten-minute walkthrough](QUICKSTART.md) to create a tiny project, obs
 | Write policy and understand every status | [Configuration and gate reference](docs/policy.md) |
 | Review changes in an existing codebase | [Workflows and evidence](docs/workflows.md) |
 | Integrate an agent or MCP client | [Agent integration](docs/agents.md) |
+| Give coding agents their working rules | [AGENTS.md](AGENTS.md), created by `aegis docs --init` |
+| Keep reference documentation current | [Generated blocks](docs/workflows.md#keep-documentation-current) |
 | Understand the nine crates and verification scope | [Architecture and development](docs/architecture.md) |
 | Set trust boundaries and run independent CI | [Security and acceptance](docs/security.md) |
 | See what changed | [Changelog](CHANGELOG.md) |

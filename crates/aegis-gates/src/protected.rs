@@ -9,7 +9,8 @@ use aegis_policy::{AegisConfig, ProtectedApproval};
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use std::time::Instant;
 
-const MANDATORY_PROTECTED_PATTERNS: &[&str] = &[
+/// Paths protected in every workspace, whatever its policy lists.
+pub const MANDATORY_PROTECTED_PATTERNS: &[&str] = &[
     "aegis.toml",
     "clippy.toml",
     "rustfmt.toml",

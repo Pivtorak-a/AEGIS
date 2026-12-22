@@ -4,17 +4,19 @@
 
 The CLI loads the target policy, records Git and binary identity and resolves the review base. The pipeline checks file policy, task scope, protected files and prerequisites. Blocking security findings suppress compilation, tests and other execution stages. When checks run, the pipeline collects tool output, compares test syntax, builds a shared syntax snapshot, evaluates contracts and applies configured policy extensions. It seals a report and persists evidence. Consumers compare it against the current checkout when displaying a decision.
 
-| Crate | Responsibility |
-| --- | --- |
-| [aegis-core](../crates/aegis-core/src/lib.rs) | Git inspection, hashes, decision functions, secret filters, subprocesses and report verification |
-| [aegis-policy](../crates/aegis-policy/src/lib.rs) | TOML parsing, policy fingerprint and Rego evaluation |
-| [aegis-codeintel](../crates/aegis-codeintel/src/lib.rs) | Cargo metadata, syn, SCIP, maps, cycles and impact analysis |
-| [aegis-governance](../crates/aegis-governance/src/lib.rs) | Requirements, algorithms, security findings, debt and evidence formats |
-| [aegis-verify](../crates/aegis-verify/src/lib.rs) | Benchmark comparison, SBOM, Miri, Loom, mutation, fuzz and Kani orchestration |
-| [aegis-gates](../crates/aegis-gates/src/lib.rs) | Gate implementations, execution order, failure propagation and aggregation |
-| [aegis-agent](../crates/aegis-agent/src/lib.rs) | Task and proposal contracts, worktrees, context, MCP and Podman adapter |
-| [aegis-dashboard](../crates/aegis-dashboard/src/lib.rs) | Axum read-only views, inline SVG and JSON status |
-| [aegis-cli](../crates/aegis-cli/src/main.rs) | User commands, exit codes and integration scenarios |
+<!-- aegis:generated crates -->
+| Crate | Purpose | Depends on |
+| --- | --- | --- |
+| `aegis-agent` | Agent integration: budget-enforced Context Engine, MCP JSON-RPC server, Agent Gateway, worktree concurrency, and Podman sandbox. | `aegis-codeintel`, `aegis-core`, `aegis-gates`, `aegis-governance`, `aegis-policy` |
+| `aegis-cli` | AEGIS deterministic validation CLI binary (aegis). | `aegis-agent`, `aegis-codeintel`, `aegis-core`, `aegis-dashboard`, `aegis-gates`, `aegis-governance`, `aegis-policy`, `aegis-verify` |
+| `aegis-codeintel` | Code intelligence: cargo metadata graph, SCIP semantic indexing, syn AST scanner, PROJECT_MAP.json, and Tarjan SCC architecture checks. | `aegis-core` |
+| `aegis-core` | Core report schema, verified decision kernel, secret redactor, subprocess runner, and git inspector for AEGIS. | none |
+| `aegis-dashboard` | Pure-Rust Axum SSR web dashboard and inline SVG dependency inspector for AEGIS. | `aegis-codeintel`, `aegis-core`, `aegis-governance`, `aegis-policy`, `aegis-verify` |
+| `aegis-gates` | Deterministic quality, policy, scope, and test-integrity gates for AEGIS. | `aegis-codeintel`, `aegis-core`, `aegis-governance`, `aegis-policy`, `aegis-verify` |
+| `aegis-governance` | Engineering governance: requirement & algorithm traceability, security gate, SARIF/JUnit evidence store, and adopt ratchet. | `aegis-codeintel`, `aegis-core`, `aegis-policy` |
+| `aegis-policy` | Forward-compatible aegis.toml policy parser and OPA/Rego evaluator for AEGIS. | `aegis-core` |
+| `aegis-verify` | Deep verification: proptest, loom concurrency, miri/kani harnesses, cargo-mutants kernel, Criterion PerformanceGate, and CycloneDX/SPDX SBOM. | `aegis-core` |
+<!-- aegis:end -->
 
 The AST provides declarations and identifier spans. rust-analyzer supplies symbol identities and references. The map distinguishes structural relationships from references used for change impact. Tarjan's algorithm detects strongly connected components. Symbol analysis remains conservative where resolution is incomplete.
 
