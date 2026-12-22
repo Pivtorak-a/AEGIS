@@ -1,6 +1,8 @@
 //! Automated Phase 1 Positive & Negative Verification Suite (12 mandatory negative scenarios).
 #![allow(missing_docs, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "../../fixture.rs"]
+mod fixture;
 use aegis_core::report::exit_codes;
 use aegis_core::{GateStatus, OverallStatus, ValidationReport};
 use std::fs;
@@ -199,11 +201,9 @@ fn find_gate<'a>(report: &'a ValidationReport, name: &str) -> &'a aegis_core::Ga
         .unwrap_or_else(|| panic!("gate `{name}` missing from report"))
 }
 
-fn build_isolated_toolchain_bin(include_fake_nextest_crash: bool) -> (PathBuf, String) {
-    let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let bin_dir = std::env::temp_dir().join(format!("aegis-iso-bin-{}-{id}", std::process::id()));
-    fs::create_dir_all(&bin_dir).unwrap();
-
+fn build_isolated_toolchain_bin(include_fake_nextest_crash: bool) -> (fixture::Fixture, String) {
+    let scratch = fixture::Fixture::new().unwrap();
+    let bin_dir = &scratch.0;
     // Locate real stable toolchain bin directory via `rustup which rustc`
     let rustc_out = Command::new("rustup")
         .args(["which", "rustc"])
@@ -236,7 +236,7 @@ fn build_isolated_toolchain_bin(include_fake_nextest_crash: bool) -> (PathBuf, S
     }
 
     let path_str = format!("{}:/usr/bin:/bin", bin_dir.display());
-    (bin_dir, path_str)
+    (scratch, path_str)
 }
 
 #[test]
@@ -503,7 +503,7 @@ fn negative_10_missing_tool_returns_error() {
     let repo = TempRepo::new("neg10-missing-tool");
     let (iso_dir, iso_path) = build_isolated_toolchain_bin(false);
     let (code, report) = repo.run_validate(&[], Some(&iso_path));
-    let _ = fs::remove_dir_all(&iso_dir);
+    drop(iso_dir);
 
     assert_eq!(code, exit_codes::ERROR);
     assert_eq!(report.overall_status, OverallStatus::Error);
@@ -517,7 +517,7 @@ fn negative_11_crashing_tool_returns_error() {
     let repo = TempRepo::new("neg11-crash-tool");
     let (iso_dir, iso_path) = build_isolated_toolchain_bin(true);
     let (code, report) = repo.run_validate(&[], Some(&iso_path));
-    let _ = fs::remove_dir_all(&iso_dir);
+    drop(iso_dir);
 
     assert_eq!(code, exit_codes::ERROR);
     assert_eq!(report.overall_status, OverallStatus::Error);

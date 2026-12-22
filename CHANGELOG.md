@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- Stage signed outputs privately until daemon acknowledgement. Recheck the approved digest and signature on publication recovery.
+- Separate Linux session state, privileged launch, validation and signing. Replace the root daemon protocol with owner-pinned session grants.
+
 ## 0.9.0
 
 - Add an isolated Linux proposal broker and authenticated local task service.

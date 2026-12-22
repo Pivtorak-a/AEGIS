@@ -3,8 +3,6 @@
 #[cfg(target_os = "linux")]
 mod broker;
 mod integration;
-#[cfg(target_os = "linux")]
-mod isolation;
 mod native;
 use aegis_agent::{
     build_context_package, load_task_spec, McpServer, McpServerConfig, PodmanSandbox,
@@ -51,17 +49,6 @@ enum Commands {
         socket: PathBuf,
         #[command(subcommand)]
         action: broker::Action,
-    },
-    /// Run a bounded Linux job with only a read-only disposable checkout.
-    #[cfg(target_os = "linux")]
-    Isolate {
-        #[arg(long)]
-        socket: Option<PathBuf>,
-        workspace: PathBuf,
-        #[arg(long)]
-        uid: u32,
-        #[arg(last = true, required = true)]
-        command: Vec<String>,
     },
     /// List providers or install/remove Antigravity lifecycle hooks.
     Integration {
@@ -375,39 +362,6 @@ fn run(cli: Cli) -> Result<i32, String> {
         #[cfg(target_os = "linux")]
         Commands::Broker { socket, action } => {
             broker::run(&socket, action).map_err(|e| e.to_string())
-        }
-        #[cfg(target_os = "linux")]
-        Commands::Isolate {
-            socket,
-            workspace,
-            uid,
-            command,
-        } => {
-            let path = workspace.canonicalize().map_err(|e| e.to_string())?;
-            if uid == 0 || uid == u32::MAX || !path.is_dir() || path.parent().is_none() {
-                return Err("select a dedicated uid and sanitized workspace".into());
-            }
-            let mut profile = isolation::isolated();
-            if let Some(socket) = socket {
-                let client = std::env::current_exe().map_err(|e| e.to_string())?;
-                profile
-                    .arg("--ro-bind")
-                    .arg(socket.canonicalize().map_err(|e| e.to_string())?)
-                    .args(["/broker.sock", "--ro-bind"])
-                    .arg(client)
-                    .arg("/aegis");
-            }
-            let result = isolation::drop_to(
-                profile
-                    .arg("--ro-bind")
-                    .arg(path)
-                    .args(["/work", "--chdir", "/work"]),
-                uid,
-            )
-            .args(command)
-            .status()
-            .map_err(|e| e.to_string())?;
-            Ok(result.code().unwrap_or(2))
         }
         Commands::Integration {
             action,

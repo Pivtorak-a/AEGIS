@@ -1,6 +1,8 @@
 //! Automated Phase 5 Deep Verification, PerformanceGate, and SBOM Gate Tests.
 #![allow(missing_docs, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "../../fixture.rs"]
+mod fixture;
 use aegis_core::{GateStatus, ToolRunner};
 use aegis_verify::{
     evaluate_perf_against_baseline, run_performance_gate, run_sbom_gate, save_perf_baseline,
@@ -8,20 +10,6 @@ use aegis_verify::{
 };
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn temp_dir(name: &str) -> PathBuf {
-    let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("aegis-p5-{name}-{}-{id}", std::process::id()));
-    if dir.exists() {
-        fs::remove_dir_all(&dir).unwrap();
-    }
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 #[test]
 fn positive_p5_perf_within_noise_and_valid_spdx() {
@@ -52,7 +40,8 @@ fn positive_p5_perf_within_noise_and_valid_spdx() {
     let res = evaluate_perf_against_baseline(&baseline, &cur_map, &PerformancePolicy::default());
     assert_eq!(res.status, GateStatus::Pass);
 
-    let dir = temp_dir("pos-perf");
+    let scratch = fixture::Fixture::new().unwrap();
+    let dir = scratch.0.clone();
     let baseline_path = dir.join(".aegis/perf-baseline.json");
     save_perf_baseline(&baseline_path, &baseline).unwrap();
     let gate_res = run_performance_gate(
@@ -67,7 +56,7 @@ fn positive_p5_perf_within_noise_and_valid_spdx() {
             .status,
         GateStatus::Error
     );
-    let _ = fs::remove_dir_all(&dir);
+    drop(scratch);
 
     let valid_sbom = r#"{
         "bomFormat": "CycloneDX",
@@ -128,7 +117,8 @@ fn neg_p5_02_invalid_sbom_spdx_detected() {
 
 #[test]
 fn neg_p5_03_missing_sbom_tool_returns_error() {
-    let dir = temp_dir("missing-sbom");
+    let scratch = fixture::Fixture::new().unwrap();
+    let dir = scratch.0.clone();
     if std::env::var_os("AEGIS_MISSING_SBOM_TEST").is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "neg_p5_03_missing_sbom_tool_returns_error"])
@@ -150,6 +140,7 @@ fn neg_p5_03_missing_sbom_tool_returns_error() {
     assert_eq!(result.status, GateStatus::Error);
     assert_eq!(result.rule_id, "TOOL_MISSING");
     assert_eq!(result.evidence.exit_code, None);
+    drop(scratch);
     std::process::exit(aegis_core::report::exit_codes::ERROR)
 }
 

@@ -1,5 +1,7 @@
 //! Exercise the real CLI across separate lifecycle processes.
 #![cfg(unix)]
+#[path = "../../fixture.rs"]
+mod fixture;
 use serde_json::{json, Value};
 use std::{
     io::Write,
@@ -9,7 +11,8 @@ use std::{
 
 #[test]
 fn task_lock_survives_restart_and_alternate_sessions() -> Result<(), Box<dyn std::error::Error>> {
-    let home = std::env::temp_dir().join(aegis_core::generate_run_id());
+    let scratch = crate::fixture::Fixture::new()?;
+    let home = scratch.0.clone();
     let root = home.join("repo");
     std::fs::create_dir_all(&root)?;
     for args in [
@@ -81,13 +84,14 @@ fn task_lock_survives_restart_and_alternate_sessions() -> Result<(), Box<dyn std
     cmd(&["project", "enable"])?;
     send("c", "read_file", "")?;
     assert_eq!(cmd(&["history"])?[0]["phase"], "POLICY_LOCKED");
-    std::fs::remove_dir_all(home)?;
+    drop(scratch);
     Ok(())
 }
 
 #[test]
 fn installer_preserves_other_hooks() -> Result<(), Box<dyn std::error::Error>> {
-    let home = std::env::temp_dir().join(aegis_core::generate_run_id());
+    let scratch = crate::fixture::Fixture::new()?;
+    let home = scratch.0.clone();
     let dir = home.join(".gemini/config");
     std::fs::create_dir_all(&dir)?;
     let path = dir.join("hooks.json");
@@ -117,6 +121,6 @@ fn installer_preserves_other_hooks() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::from_slice::<Value>(&std::fs::read(path)?)?,
         json!({"other":{"enabled":false},"later":{}})
     );
-    std::fs::remove_dir_all(home)?;
+    drop(scratch);
     Ok(())
 }

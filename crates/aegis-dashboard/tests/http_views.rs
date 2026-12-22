@@ -1,25 +1,15 @@
 //! Automated Phase 6 HTTP SSR Dashboard & XSS Escaping Integration Tests.
 #![allow(missing_docs, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "../../fixture.rs"]
+mod fixture;
 use aegis_dashboard::{build_router, escape_html, StatusSummary};
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+
 use tower::ServiceExt;
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-fn temp_dir(name: &str) -> PathBuf {
-    let id = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("aegis-p6-{name}-{}-{id}", std::process::id()));
-    if dir.exists() {
-        fs::remove_dir_all(&dir).unwrap();
-    }
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -111,7 +101,8 @@ fn neg_p6_02_html_xss_payload_is_escaped() {
         "&lt;script&gt;alert(&#x27;xss&#x27;)&lt;/script&gt;&amp;&quot;"
     );
 
-    let dir = temp_dir("xss");
+    let scratch = fixture::Fixture::new().unwrap();
+    let dir = scratch.0.clone();
     let toml = r#"[project]
 name = "xss-<img src=x onerror=alert(1)>"
 description = "Untrusted <script>alert('xss')</script>"
@@ -136,5 +127,5 @@ justification = "Core"
         assert!(body.contains("&lt;script&gt;alert(&#x27;xss&#x27;)&lt;/script&gt;"));
         assert!(body.contains("&lt;img src=x onerror=alert(1)&gt;"));
     });
-    let _ = fs::remove_dir_all(&dir);
+    drop(scratch);
 }
