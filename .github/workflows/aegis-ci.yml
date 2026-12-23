@@ -27,3 +27,33 @@ jobs:
       - run: cargo test --workspace --locked --offline
       - run: cargo run --locked --offline -p aegis-cli --bin aegis -- docs --check
       - run: cargo test --workspace --doc --locked --offline
+
+  broker-root:
+    # The privileged broker test creates system units and role identities: disposable runners only.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fetch --locked
+      - run: cargo test --locked --offline -p aegis-cli --test strict_broker --no-run
+      - name: Run the broker tests as root
+        run: |
+          set -eu
+          run_as_root() {
+            sudo env "PATH=$PATH" "HOME=$HOME" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" \
+              "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" AEGIS_TEST_SANDBOX_UID=60000 \
+              "$(command -v cargo)" test --locked --offline -p aegis-cli --test strict_broker -- --include-ignored
+          }
+          profile=/etc/apparmor.d/bwrap-userns-restrict
+          if [ -f "$profile" ]; then
+            # With the restriction loaded the launcher must refuse and say why.
+            if run_as_root > "$RUNNER_TEMP/restricted.log" 2>&1; then
+              echo "restriction did not apply"
+            else
+              grep -F "causes this; see docs/security.md" "$RUNNER_TEMP/restricted.log"
+            fi
+            sudo apparmor_parser -R "$profile"
+          fi
+          run_as_root

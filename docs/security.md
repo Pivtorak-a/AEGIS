@@ -35,6 +35,12 @@ The Rust adapter refuses rootful execution, extra mounts and arbitrary flags. It
 
 The dashboard is intended for loopback use. The MCP server trusts its standard-input client. Keep both away from untrusted users. Secret detection is heuristic and log excerpts can include source text. Review any artifact before sharing it. Report suspected security problems privately to the maintainer without including credentials or confidential project files.
 
+## Broker host requirements
+
+The launcher needs root, systemd with cgroups v2, and a Bubblewrap whose children may change user. Ubuntu can ship the AppArmor profile `bwrap-userns-restrict` (the GitHub `ubuntu-26.04` runner does), which denies every capability to programs started by `bwrap`. The agent, validator and signer then cannot switch to their identities. `init` checks this and refuses to provision a session.
+
+Use a dedicated broker VM without that profile. Removing it (`apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict`) also lifts the restriction for every other user of `bwrap` on the host until the next reload, so decide that for the whole machine. CI removes it only on its disposable runner.
+
 ## Session threat model
 
 Trust the owner, kernel, systemd, read-only host tools and libraries, OpenSSH, time source and provisioned role identities. Keep the signer identity exclusive. Compromise of the signer or root defeats evidence authenticity. The compiler binary and validator are pinned individually. Review the entire sysroot separately. The owner must bind the supplied Git reference to the source file. Reject writable ancestors, reused accounts and agent-accessible control paths.

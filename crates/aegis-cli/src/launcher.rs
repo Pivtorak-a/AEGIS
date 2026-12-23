@@ -287,6 +287,23 @@ fn publish_verified(dir: &Path, p: &Policy, expected: &str) -> Result<()> {
     fs::File::open(dir)?.sync_all()?;
     Ok(())
 }
+// Some hosts deny capabilities to everything bwrap starts, so no role could ever run. Find that
+// out before provisioning a session instead of failing at the first job.
+fn sandbox_can_drop(user: u32) -> Result<()> {
+    let mut probe = crate::isolation::isolated();
+    crate::isolation::drop_to(&mut probe, user).arg("/usr/bin/true");
+    let output = probe.output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let reason = String::from_utf8_lossy(&output.stderr);
+    let hint = if reason.contains("Operation not permitted") {
+        ". On Ubuntu the AppArmor profile bwrap-userns-restrict causes this; see docs/security.md"
+    } else {
+        ""
+    };
+    Err(format!("sandbox probe failed: {}{hint}", reason.trim()).into())
+}
 pub(super) fn run() -> Result<()> {
     if uid()? != 0 {
         return Err("owner launcher requires root".into());
@@ -342,6 +359,7 @@ pub(super) fn run() -> Result<()> {
             schema: 2,
             gate: "rustc_metadata_v2".into(),
         };
+        sandbox_can_drop(agent)?;
         directory(&dir, 0, 0, 0o711)?;
         publish(&path, &serde_json::to_vec(&policy)?)?;
         Policy::load(&path)?;
