@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1
+
+- Refuse to provision a broker session on hosts where Bubblewrap children cannot change user, and name the usual cause. Document the host requirement.
+- Run the privileged broker test in CI on a disposable runner.
+
 ## 0.10.0
 
 - Add `aegis docs` to generate and check marked documentation blocks, and `aegis docs --init` to create agent working rules in `AGENTS.md`. New projects protect that file.

@@ -148,7 +148,7 @@ This opt-in Linux preview accepts one complete UTF-8 Rust 2021 library proposal 
 
 ### Owner setup
 
-Use a disposable systemd VM with cgroups v2 CPU, memory and PID controllers, Bubblewrap, util-linux, GNU coreutils, OpenSSH and a reviewed Rust sysroot. Build with `cargo build --locked --release -p aegis-cli --bins`. Install aegis, aegisd, aegis-launcher, aegis-validator and aegis-signer together in a root-owned, non-writable directory accessible to the service identities. Check the bundle checksums against an independent copy. Never install setuid or give the agent sudo.
+Use a disposable systemd VM with cgroups v2 CPU, memory and PID controllers, Bubblewrap, util-linux, GNU coreutils, OpenSSH and a reviewed Rust sysroot. The host must not restrict programs started by Bubblewrap; see [broker host requirements](security.md#broker-host-requirements). Build with `cargo build --locked --release -p aegis-cli --bins`. Install aegis, aegisd, aegis-launcher, aegis-validator and aegis-signer together in a root-owned, non-writable directory accessible to the service identities. Check the bundle checksums against an independent copy. Never install setuid or give the agent sudo.
 
 Reserve four distinct dedicated UID/GID pairs with no supplementary groups, login sessions or other access to host files. Never reuse an agent identity between providers or concurrent sessions. Keep all ancestors of RUN, binaries, allowed keys, working snapshot and sysroot under operator control. Use short absolute paths for Unix sockets. RUN must be new. BASE is a reviewed 40-digit Git commit. Verify that SOURCE belongs to BASE independently. Pin EXPECTED_RUSTC_SHA256 from the trusted distribution. Only the operator runs launcher commands.
 
