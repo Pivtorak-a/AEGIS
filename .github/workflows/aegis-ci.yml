@@ -30,7 +30,7 @@ jobs:
 
   broker-root:
     # The privileged broker test creates system units and role identities: disposable runners only.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +52,7 @@ jobs:
             if run_as_root > "$RUNNER_TEMP/restricted.log" 2>&1; then
               echo "restriction did not apply"
             else
-              grep -F "sandbox cannot switch to the role identity" "$RUNNER_TEMP/restricted.log"
+              grep -F "causes this; see docs/security.md" "$RUNNER_TEMP/restricted.log"
             fi
             sudo apparmor_parser -R "$profile"
           fi

@@ -296,12 +296,13 @@ fn sandbox_can_drop(user: u32) -> Result<()> {
     if output.status.success() {
         return Ok(());
     }
-    Err(format!(
-        "sandbox cannot switch to the role identity: {}. On Ubuntu the AppArmor profile \
-         bwrap-userns-restrict causes this; see docs/security.md",
-        String::from_utf8_lossy(&output.stderr).trim()
-    )
-    .into())
+    let reason = String::from_utf8_lossy(&output.stderr);
+    let hint = if reason.contains("Operation not permitted") {
+        ". On Ubuntu the AppArmor profile bwrap-userns-restrict causes this; see docs/security.md"
+    } else {
+        ""
+    };
+    Err(format!("sandbox probe failed: {}{hint}", reason.trim()).into())
 }
 pub(super) fn run() -> Result<()> {
     if uid()? != 0 {

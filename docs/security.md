@@ -37,7 +37,7 @@ The dashboard is intended for loopback use. The MCP server trusts its standard-i
 
 ## Broker host requirements
 
-The launcher needs root, systemd with cgroups v2, and a Bubblewrap whose children may change user. Ubuntu 24.04 can ship the AppArmor profile `bwrap-userns-restrict`, which denies every capability to programs started by `bwrap`. The agent, validator and signer then cannot switch to their identities. `init` checks this and refuses to provision a session.
+The launcher needs root, systemd with cgroups v2, and a Bubblewrap whose children may change user. Ubuntu can ship the AppArmor profile `bwrap-userns-restrict` (the GitHub `ubuntu-26.04` runner does), which denies every capability to programs started by `bwrap`. The agent, validator and signer then cannot switch to their identities. `init` checks this and refuses to provision a session.
 
 Use a dedicated broker VM without that profile. Removing it (`apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict`) also lifts the restriction for every other user of `bwrap` on the host until the next reload, so decide that for the whole machine. CI removes it only on its disposable runner.
 
